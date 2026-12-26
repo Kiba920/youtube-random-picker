@@ -1,0 +1,39 @@
+@if (vm.historyLoading) {
+  <div class="inline-loader" role="status">
+    <span class="spinner spinner-large"></span><span>Chargement de l’historique…</span>
+  </div>
+} @else {
+  <div class="history-list">
+    @for (d of vm.draws; track d.id) {
+      <article class="panel history-item">
+        <img [src]="d.thumbnail" [alt]="d.title" />
+        <div class="history-copy">
+          <h3>{{ d.title }}</h3>
+          <span>{{ d.drawnAt | date: 'EEEE d MMMM yyyy, HH:mm' }}</span>
+        </div>
+        <span class="history-vm.duration">{{ vm.duration(d.durationSeconds) }}</span><button
+          class="subtle-btn"
+          (click)="
+            vm.openPlayer({
+              id: d.videoId,
+              title: d.title,
+              thumbnail: d.thumbnail,
+              publishedAt: d.publishedAt,
+              durationSeconds: d.durationSeconds,
+              status: d.status,
+            })
+          "
+        >
+          Lire ici ▶
+        </button>
+      </article>
+    } @empty {
+      <div class="panel empty-state">
+        <span>◷</span>
+        <h3>Rien à signaler… pour l’instant</h3>
+        <p>Vos sélections aléatoires apparaîtront ici.</p>
+        <button class="primary" (click)="vm.go('draw')">Faire un tirage</button>
+      </div>
+    }
+  </div>
+}

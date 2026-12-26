@@ -1,0 +1,96 @@
+@if (vm.page === 'player' && vm.activeVideo) {
+  <section class="watch-page">
+    <button class="back-link" (click)="vm.closePlayer()">
+      <span>←</span> Retour à {{ vm.previousPageLabel }}
+    </button>
+    <div class="watch-layout">
+      <div class="watch-main">
+        <div class="watch-frame">
+          @if (vm.playerUrl) {
+            <iframe
+              #youtubePlayerFrame
+              [src]="vm.playerUrl"
+              [title]="vm.activeVideo.title"
+              allow="
+                accelerometer;
+                autoplay;
+                clipboard-write;
+                encrypted-media;
+                gyroscope;
+                picture-in-picture;
+                web-share;
+              "
+              referrerpolicy="strict-origin-when-cross-origin"
+              allowfullscreen
+            ></iframe>
+          }
+          @if (vm.playerLoading) {
+            <div class="player-loading" role="status">
+              <span class="spinner spinner-large"></span><strong>Vérification de la lecture…</strong
+              ><small>Connexion au lecteur YouTube</small>
+            </div>
+          }
+        </div>
+        @if (vm.playerErrorMessage) {
+          <div class="player-fallback" role="alert">
+            <div class="fallback-icon">↗</div>
+            <div>
+              <strong>Lecture intégrée indisponible</strong>
+              <p>{{ vm.playerErrorMessage }} Redirection vers YouTube…</p>
+            </div>
+            <a class="primary" [href]="vm.fallbackUrl">Ouvrir sur YouTube maintenant ↗</a>
+          </div>
+        }
+        <div class="watch-details">
+          <div class="eyebrow">LECTURE INTÉGRÉE PAR YOUTUBE</div>
+          <h1>{{ vm.activeVideo.title }}</h1>
+          @if (vm.activeVideo.publishedAt || vm.activeVideo.durationSeconds) {
+            <p class="watch-meta">
+              @if (vm.activeVideo.publishedAt) {
+                <span>{{ vm.activeVideo.publishedAt | date: 'd MMMM yyyy' }}</span>
+              }
+              @if (vm.activeVideo.durationSeconds) {
+                <span>Durée {{ vm.duration(vm.activeVideo.durationSeconds) }}</span>
+              }
+            </p>
+          }
+          <div class="watch-actions">
+            <button class="primary" (click)="vm.closePlayer()">
+              ← Retour à {{ vm.previousPageLabel }}</button
+            ><button
+              class="subtle-btn status-action"
+              [class.undo-watched]="vm.activeVideo.status === 'watched'"
+              [class.mark-as-watched]="vm.activeVideo.status !== 'watched'"
+              (click)="vm.toggleWatched(vm.activeVideo)"
+            >
+              {{
+                vm.activeVideo.status === 'watched' ? '↶ Annuler « vue »' : '✓ Marquer comme vue'
+              }}
+            </button>
+          </div>
+        </div>
+      </div>
+      <aside class="panel watch-side">
+        <div class="watch-side-icon">▶</div>
+        <div class="eyebrow">À PROPOS DE CETTE VIDÉO</div>
+        <h2>{{ vm.activeVideo.title }}</h2>
+        <p>Cette vidéo est lue directement dans l’application grâce au lecteur YouTube intégré.</p>
+        @if (vm.activeVideo.status) {
+          <div class="watch-status">
+            <span>Statut</span
+            ><strong>{{
+              vm.activeVideo.status === 'watched'
+                ? 'Visionnée'
+                : vm.activeVideo.status === 'ignored'
+                  ? 'Ignorée'
+                  : 'À voir'
+            }}</strong>
+          </div>
+        }
+        <button class="text-btn" (click)="vm.closePlayer()">
+          ← Revenir à {{ vm.previousPageLabel }}
+        </button>
+      </aside>
+    </div>
+  </section>
+}

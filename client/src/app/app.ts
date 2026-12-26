@@ -1,0 +1,786 @@
+import {
+  ChangeDetectorRef,
+  Component,
+  ElementRef,
+  HostListener,
+  OnInit,
+  ViewChild,
+  ViewEncapsulation,
+  inject,
+} from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
+import { filter } from 'rxjs/operators';
+
+type Status = 'unwatched' | 'watched' | 'ignored';
+type Video = {
+  id: string;
+  title: string;
+  thumbnail: string;
+  publishedAt: string;
+  durationSeconds: number;
+  status: Status;
+  channelIds: string[];
+  description?: string;
+};
+type Channel = {
+  id: string;
+  title: string;
+  thumbnail: string;
+  video_count: number;
+  synced_at: string | null;
+};
+type DashboardStats = {
+  total: number;
+  unwatched: number;
+  watched: number;
+  ignored: number;
+  draws: number;
+};
+type ReelSlot = { key: number; video: Video };
+type Page = 'dashboard' | 'channels' | 'draw' | 'videos' | 'history' | 'player';
+type PlayableVideo = {
+  id: string;
+  title: string;
+  thumbnail?: string;
+  publishedAt?: string;
+  durationSeconds?: number;
+  status?: Status;
+};
+type YouTubePlayerEvent = { data: number; target: YouTubePlayer };
+type YouTubePlayer = { destroy(): void };
+type YouTubeApi = {
+  Player: new (
+    element: HTMLElement,
+    options: {
+      events: {
+        onReady: (event: YouTubePlayerEvent) => void;
+        onError: (event: YouTubePlayerEvent) => void;
+      };
+    },
+  ) => YouTubePlayer;
+};
+
+declare global {
+  interface Window {
+    YT?: YouTubeApi;
+    onYouTubeIframeAPIReady?: () => void;
+  }
+}
+
+@Component({
+  selector: 'app-root',
+  standalone: true,
+  imports: [RouterOutlet],
+  templateUrl: './app.html',
+  styleUrls: ['./app.scss', './player.scss'],
+  encapsulation: ViewEncapsulation.None,
+})
+export class App implements OnInit {
+  readonly routerOutletData = this;
+
+  private readonly http = inject(HttpClient);
+  private readonly cdr = inject(ChangeDetectorRef);
+  private readonly sanitizer = inject(DomSanitizer);
+  private readonly router = inject(Router);
+  private readonly base = 'http://localhost:3000/api';
+
+  page: Page = 'dashboard';
+  channels: Channel[] = [];
+  videos: Video[] = [];
+  stats: DashboardStats = { total: 0, unwatched: 0, watched: 0, ignored: 0, draws: 0 };
+  draws: any[] = [];
+  result: Video | null = null;
+  activeVideo: PlayableVideo | null = null;
+  playerUrl: SafeResourceUrl | null = null;
+  playerLoading = false;
+  playerErrorMessage = '';
+  fallbackUrl = '';
+  previousPage: Exclude<Page, 'player'> = 'dashboard';
+  private previousScrollY = 0;
+  private youtubePlayer: YouTubePlayer | null = null;
+  private youtubeApiPromise: Promise<YouTubeApi> | null = null;
+  private fallbackRedirectTimer: number | null = null;
+  private carouselTimer: number | null = null;
+  private carouselStartTimer: number | null = null;
+  private reelViewport: HTMLElement | null = null;
+  private reelTrack: HTMLElement | null = null;
+  private spinAudioContext: AudioContext | null = null;
+  error = '';
+  notice = '';
+  dark = localStorage.getItem('picker-dark') === 'true';
+
+  initialLoading = true;
+  refreshing = false;
+  channelSaving = false;
+  drawBusy = false;
+  rouletteSpinning = false;
+  showDrawResult = false;
+  soundEnabled = true;
+  carouselItems: ReelSlot[] = [];
+  carouselWinnerIndex = 0;
+  carouselOffset = 0;
+  carouselTransition = false;
+  videosLoading = false;
+  historyLoading = false;
+  syncingChannels = new Set<string>();
+  savingStatuses = new Set<string>();
+
+  channelInput = '';
+  selectedChannel = '';
+  filterStatus = 'all';
+  search = '';
+  excludeShorts = false;
+  minDuration: number | null = null;
+  maxDuration: number | null = null;
+  selected = new Set<string>();
+
+  @ViewChild('rouletteViewport')
+  set rouletteViewportRef(ref: ElementRef<HTMLElement> | undefined) {
+    this.reelViewport = ref?.nativeElement ?? null;
+  }
+
+  @ViewChild('rouletteTrack')
+  set rouletteTrackRef(ref: ElementRef<HTMLElement> | undefined) {
+    this.reelTrack = ref?.nativeElement ?? null;
+  }
+
+  ngOnInit(): void {
+    void this.loadAll();
+    document.body.classList.toggle('dark', this.dark);
+    this.syncPageWithUrl(this.router.url);
+    this.router.events
+      .pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd))
+      .subscribe((event) => this.syncPageWithUrl(event.urlAfterRedirects));
+  }
+
+  private syncPageWithUrl(url: string): void {
+    const path = url.split('?')[0];
+    if (path.startsWith('/player/')) this.page = 'player';
+    else if (path === '/channels') this.page = 'channels';
+    else if (path === '/draw') this.page = 'draw';
+    else if (path === '/videos') this.page = 'videos';
+    else if (path === '/history') this.page = 'history';
+    else this.page = 'dashboard';
+    this.updateView();
+  }
+
+  private updateView(): void {
+    this.cdr.markForCheck();
+  }
+
+  async loadAll(): Promise<void> {
+    if (this.initialLoading) this.updateView();
+    else this.refreshing = true;
+    this.error = '';
+    this.updateView();
+    try {
+      await Promise.all([
+        this.loadChannels(),
+        this.loadVideos(),
+        this.loadDraws(),
+        this.loadStats(),
+      ]);
+    } catch (e: any) {
+      this.error = e.error?.error ?? 'Impossible de joindre l’API locale.';
+    } finally {
+      this.initialLoading = false;
+      this.refreshing = false;
+      this.updateView();
+    }
+  }
+
+  async loadChannels(): Promise<void> {
+    this.channels = await firstValueFrom(this.http.get<Channel[]>(`${this.base}/channels`));
+    this.updateView();
+  }
+
+  async loadVideos(): Promise<void> {
+    const p = new URLSearchParams();
+    if (this.selectedChannel) p.set('channelId', this.selectedChannel);
+    if (this.filterStatus !== 'all') p.set('status', this.filterStatus);
+    if (this.excludeShorts) p.set('excludeShorts', 'true');
+    if (this.minDuration != null) p.set('minDuration', String(this.minDuration * 60));
+    if (this.maxDuration != null) p.set('maxDuration', String(this.maxDuration * 60));
+    if (this.search) p.set('q', this.search);
+
+    this.videosLoading = true;
+    this.updateView();
+    try {
+      this.videos = await firstValueFrom(this.http.get<Video[]>(`${this.base}/videos?${p}`));
+    } finally {
+      this.videosLoading = false;
+      this.updateView();
+    }
+  }
+
+  async loadDraws(): Promise<void> {
+    this.historyLoading = true;
+    this.updateView();
+    try {
+      this.draws = await firstValueFrom(this.http.get<any[]>(`${this.base}/draws`));
+    } finally {
+      this.historyLoading = false;
+      this.updateView();
+    }
+  }
+
+  async loadStats(): Promise<void> {
+    this.stats = await firstValueFrom(this.http.get<DashboardStats>(`${this.base}/stats`));
+    this.updateView();
+  }
+
+  async addChannel(): Promise<void> {
+    if (!this.channelInput.trim() || this.channelSaving) return;
+    this.error = '';
+    this.channelSaving = true;
+    this.updateView();
+    try {
+      await firstValueFrom(this.http.post(`${this.base}/channels`, { input: this.channelInput }));
+      this.channelInput = '';
+      this.updateView();
+      await this.loadAll();
+      this.flash('Chaîne ajoutée et synchronisée.');
+    } catch (e: any) {
+      this.error = e.error?.error ?? 'Échec de l’ajout de la chaîne.';
+    } finally {
+      this.channelSaving = false;
+      this.updateView();
+    }
+  }
+
+  async sync(channel: Channel): Promise<void> {
+    if (this.syncingChannels.has(channel.id)) return;
+    this.syncingChannels.add(channel.id);
+    this.updateView();
+    try {
+      await firstValueFrom(this.http.post(`${this.base}/channels/${channel.id}/sync`, {}));
+      await this.loadAll();
+      this.flash('Synchronisation terminée.');
+    } catch (e: any) {
+      this.error = e.error?.error ?? 'Échec de la synchronisation.';
+    } finally {
+      this.syncingChannels.delete(channel.id);
+      this.updateView();
+    }
+  }
+
+  async remove(channel: Channel): Promise<void> {
+    if (!confirm(`Supprimer la chaîne « ${channel.title} » ?`)) return;
+    try {
+      await firstValueFrom(this.http.delete(`${this.base}/channels/${channel.id}`));
+      await this.loadAll();
+    } catch (e: any) {
+      this.error = e.error?.error ?? 'Échec de la suppression de la chaîne.';
+      this.updateView();
+    }
+  }
+
+  async draw(): Promise<void> {
+    if (this.drawBusy || this.rouletteSpinning) return;
+    this.drawBusy = true;
+    this.error = '';
+    this.result = null;
+    this.showDrawResult = false;
+    this.carouselItems = [];
+    this.carouselOffset = 0;
+    this.carouselTransition = false;
+    this.prepareSpinAudio();
+    this.updateView();
+    try {
+      const filters = new URLSearchParams({ status: 'unwatched' });
+      if (this.selectedChannel) filters.set('channelId', this.selectedChannel);
+      if (this.excludeShorts) filters.set('excludeShorts', 'true');
+      if (this.minDuration != null) filters.set('minDuration', String(this.minDuration * 60));
+      if (this.maxDuration != null) filters.set('maxDuration', String(this.maxDuration * 60));
+      const candidates = await firstValueFrom(
+        this.http.get<Video[]>(`${this.base}/videos?${filters}`),
+      );
+      if (!candidates.length) {
+        this.error = 'Aucune vidéo disponible avec ces filtres.';
+        return;
+      }
+      this.result = await firstValueFrom(
+        this.http.post<Video>(`${this.base}/draw`, {
+          channelId: this.selectedChannel || undefined,
+          excludeShorts: this.excludeShorts,
+          minDuration: (this.minDuration ?? 0) * 60,
+          maxDuration: (this.maxDuration ?? 1440) * 60,
+        }),
+      );
+      this.startCarousel(candidates, this.result);
+      this.updateView();
+      await Promise.all([this.loadDraws(), this.loadStats()]);
+    } catch (e: any) {
+      this.error = e.error?.error ?? 'Aucune vidéo disponible.';
+      this.result = null;
+    } finally {
+      this.drawBusy = false;
+      this.updateView();
+    }
+  }
+
+  private startCarousel(candidates: Video[], winner: Video): void {
+    const spinsBeforeWinner = 44;
+    const spinsAfterWinner = 16;
+    const otherCandidates = candidates.filter((video) => video.id !== winner.id);
+    const decoyPool = [...(otherCandidates.length ? otherCandidates : candidates)];
+    for (let index = decoyPool.length - 1; index > 0; index--) {
+      const swapIndex = Math.floor(Math.random() * (index + 1));
+      [decoyPool[index], decoyPool[swapIndex]] = [decoyPool[swapIndex], decoyPool[index]];
+    }
+    this.carouselWinnerIndex = spinsBeforeWinner;
+    const decoys = Array.from({ length: spinsBeforeWinner + spinsAfterWinner }, (_, key) => ({
+      key,
+      video: decoyPool[key % decoyPool.length],
+    }));
+    this.carouselItems = [
+      ...decoys.slice(0, spinsBeforeWinner),
+      { key: spinsBeforeWinner, video: winner },
+      ...decoys.slice(spinsBeforeWinner).map((slot) => ({ ...slot, key: slot.key + 1 })),
+    ];
+    this.carouselTransition = false;
+    this.carouselOffset = 0;
+    this.rouletteSpinning = true;
+    this.updateView();
+
+    this.carouselStartTimer = window.setTimeout(() => {
+      this.carouselStartTimer = null;
+      const viewport = this.reelViewport;
+      const track = this.reelTrack;
+      const firstTile = track?.querySelector<HTMLElement>('.reel-card');
+      if (!viewport || !track || !firstTile) {
+        this.finishCarousel();
+        return;
+      }
+      const tileWidth = firstTile.getBoundingClientRect().width;
+      const gap = Number.parseFloat(getComputedStyle(track).columnGap || '0') || 0;
+      const step = tileWidth + gap;
+      const centeredFirstTile = viewport.clientWidth / 2 - tileWidth / 2;
+      this.carouselOffset = centeredFirstTile;
+      this.updateView();
+      window.requestAnimationFrame(() => {
+        this.carouselTransition = true;
+        this.carouselOffset = centeredFirstTile - step * this.carouselWinnerIndex;
+        this.playSpinSound();
+        this.updateView();
+        this.carouselTimer = window.setTimeout(() => this.finishCarousel(), 5200);
+      });
+    }, 40);
+  }
+
+  private finishCarousel(): void {
+    if (this.carouselStartTimer !== null) window.clearTimeout(this.carouselStartTimer);
+    this.carouselStartTimer = null;
+    if (this.carouselTimer !== null) window.clearTimeout(this.carouselTimer);
+    this.carouselTimer = null;
+    this.rouletteSpinning = false;
+    this.showDrawResult = true;
+    this.updateView();
+  }
+
+  private prepareSpinAudio(): void {
+    if (!this.soundEnabled || this.spinAudioContext) return;
+    const AudioContextConstructor = window.AudioContext;
+    if (!AudioContextConstructor) return;
+    try {
+      this.spinAudioContext = new AudioContextConstructor();
+      void this.spinAudioContext.resume().catch(() => undefined);
+    } catch {
+      this.spinAudioContext = null;
+    }
+  }
+
+  private playSpinSound(): void {
+    const context = this.spinAudioContext;
+    if (!this.soundEnabled || !context) return;
+    const start = context.currentTime + 0.02;
+    const duration = 4.9;
+
+    const noiseBuffer = context.createBuffer(
+      1,
+      Math.ceil(context.sampleRate * duration),
+      context.sampleRate,
+    );
+    const noise = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < noise.length; i++) noise[i] = Math.random() * 2 - 1;
+    const noiseSource = context.createBufferSource();
+    const filter = context.createBiquadFilter();
+    const whooshGain = context.createGain();
+    noiseSource.buffer = noiseBuffer;
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(3000, start);
+    filter.frequency.exponentialRampToValueAtTime(520, start + duration);
+    filter.Q.setValueAtTime(0.65, start);
+    whooshGain.gain.setValueAtTime(0.0001, start);
+    whooshGain.gain.linearRampToValueAtTime(0.055, start + 0.35);
+    whooshGain.gain.linearRampToValueAtTime(0.0001, start + duration);
+    noiseSource.connect(filter).connect(whooshGain).connect(context.destination);
+    noiseSource.start(start);
+    noiseSource.stop(start + duration + 0.02);
+
+    const tickCount = 34;
+    for (let i = 0; i < tickCount; i++) {
+      const progress = i / (tickCount - 1);
+      const at = start + duration * (0.25 * progress + 0.75 * progress * progress);
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = 'triangle';
+      oscillator.frequency.setValueAtTime(1250 - progress * 520, at);
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.linearRampToValueAtTime(0.045 - progress * 0.014, at + 0.003);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.045);
+      oscillator.connect(gain).connect(context.destination);
+      oscillator.start(at);
+      oscillator.stop(at + 0.05);
+    }
+
+    const hitAt = start + duration + 0.035;
+    const thud = context.createOscillator();
+    const thudGain = context.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(145, hitAt);
+    thud.frequency.exponentialRampToValueAtTime(62, hitAt + 0.16);
+    thudGain.gain.setValueAtTime(0.22, hitAt);
+    thudGain.gain.exponentialRampToValueAtTime(0.0001, hitAt + 0.22);
+    thud.connect(thudGain).connect(context.destination);
+    thud.start(hitAt);
+    thud.stop(hitAt + 0.23);
+
+    const chime = context.createOscillator();
+    const chimeGain = context.createGain();
+    chime.type = 'sine';
+    chime.frequency.setValueAtTime(880, hitAt + 0.02);
+    chimeGain.gain.setValueAtTime(0.0001, hitAt + 0.02);
+    chimeGain.gain.linearRampToValueAtTime(0.045, hitAt + 0.035);
+    chimeGain.gain.exponentialRampToValueAtTime(0.0001, hitAt + 0.34);
+    chime.connect(chimeGain).connect(context.destination);
+    chime.start(hitAt + 0.02);
+    chime.stop(hitAt + 0.35);
+  }
+
+  async setStatus(video: PlayableVideo, status: Status): Promise<void> {
+    this.savingStatuses.add(video.id);
+    this.updateView();
+    try {
+      await firstValueFrom(this.http.patch(`${this.base}/videos/${video.id}/status`, { status }));
+      video.status = status;
+      if (this.result?.id === video.id) this.result.status = status;
+      await this.loadStats();
+    } catch (e: any) {
+      this.error = e.error?.error ?? 'Impossible de modifier le statut.';
+    } finally {
+      this.savingStatuses.delete(video.id);
+      this.updateView();
+    }
+  }
+
+  toggleWatched(video: PlayableVideo): void {
+    void this.setStatus(video, video.status === 'watched' ? 'unwatched' : 'watched');
+  }
+
+  toggle(id: string): void {
+    this.selected.has(id) ? this.selected.delete(id) : this.selected.add(id);
+    this.updateView();
+  }
+
+  async bulk(status: Status): Promise<void> {
+    if (!this.selected.size) return;
+    try {
+      await firstValueFrom(
+        this.http.patch(`${this.base}/videos/status`, { ids: [...this.selected], status }),
+      );
+      this.selected.clear();
+      await Promise.all([this.loadVideos(), this.loadStats()]);
+    } catch (e: any) {
+      this.error = e.error?.error ?? 'Impossible de mettre à jour ces vidéos.';
+    } finally {
+      this.updateView();
+    }
+  }
+
+  async reset(): Promise<void> {
+    if (!confirm('Réinitialiser le statut de toutes les vidéos ?')) return;
+    this.refreshing = true;
+    this.updateView();
+    try {
+      await firstValueFrom(this.http.post(`${this.base}/videos/reset`, {}));
+      await this.loadAll();
+      this.flash('Historique de visionnage réinitialisé.');
+    } catch (e: any) {
+      this.error = e.error?.error ?? 'Impossible de réinitialiser l’historique.';
+    } finally {
+      this.refreshing = false;
+      this.updateView();
+    }
+  }
+
+  async filtersChanged(): Promise<void> {
+    try {
+      await this.loadVideos();
+    } catch (e: any) {
+      this.error = e.error?.error ?? 'Impossible de charger les vidéos.';
+      this.updateView();
+    }
+  }
+
+  go(page: Exclude<Page, 'player'>): void {
+    if (this.page === 'player') this.clearPlayerState();
+    void this.router.navigate(['/', page]);
+    if (page === 'videos') void this.filtersChanged();
+  }
+
+  toggleTheme(): void {
+    this.dark = !this.dark;
+    localStorage.setItem('picker-dark', String(this.dark));
+    document.body.classList.toggle('dark', this.dark);
+    this.updateView();
+  }
+
+  async openPlayer(video: PlayableVideo): Promise<void> {
+    if (!/^[\w-]{11}$/.test(video.id)) {
+      this.error = 'Identifiant YouTube invalide.';
+      this.updateView();
+      return;
+    }
+    if (this.page !== 'player') {
+      this.previousPage = this.page;
+      this.previousScrollY = window.scrollY;
+    }
+    this.activeVideo = video;
+    this.page = 'player';
+    this.updateView();
+    await this.router.navigate(['/player', video.id], { queryParams: { from: this.previousPage } });
+  }
+
+  async loadPlayerRoute(videoId: string, fromPage: string | null): Promise<void> {
+    const validPages: Exclude<Page, 'player'>[] = [
+      'dashboard',
+      'channels',
+      'draw',
+      'videos',
+      'history',
+    ];
+    this.previousPage = validPages.includes(fromPage as Exclude<Page, 'player'>)
+      ? (fromPage as Exclude<Page, 'player'>)
+      : 'dashboard';
+    if (this.activeVideo?.id === videoId) {
+      if (!this.playerUrl && !this.playerLoading) {
+        await this.preparePlayer(this.activeVideo);
+      }
+      return;
+    }
+    this.youtubePlayer?.destroy();
+    this.youtubePlayer = null;
+    this.playerUrl = null;
+    this.playerLoading = true;
+    this.updateView();
+    try {
+      const video = await firstValueFrom(this.http.get<Video>(`${this.base}/videos/${videoId}`));
+      this.activeVideo = video;
+      await this.preparePlayer(video);
+    } catch (e: any) {
+      this.playerLoading = false;
+      this.error = e.error?.error ?? 'Impossible de charger cette vidéo.';
+      this.updateView();
+    }
+  }
+
+  private async preparePlayer(video: PlayableVideo): Promise<void> {
+    this.playerUrl = null;
+    this.playerLoading = true;
+    this.playerErrorMessage = '';
+    this.fallbackUrl = '';
+    this.page = 'player';
+    this.updateView();
+    if (window.scrollY > 0) window.scrollTo(0, 0);
+    try {
+      await this.loadYouTubeIframeApi();
+      if (this.activeVideo?.id !== video.id) return;
+      const url = new URL(`https://www.youtube-nocookie.com/embed/${video.id}`);
+      url.searchParams.set('autoplay', '1');
+      url.searchParams.set('playsinline', '1');
+      url.searchParams.set('enablejsapi', '1');
+      url.searchParams.set('origin', window.location.origin);
+      this.playerUrl = this.sanitizer.bypassSecurityTrustResourceUrl(url.toString());
+      this.updateView();
+    } catch {
+      this.redirectToYouTube(video.id, 'Le lecteur YouTube intégré ne répond pas.');
+    }
+  }
+
+  attachPlayerFrame(iframe: HTMLIFrameElement): void {
+    if (this.activeVideo && window.YT?.Player) {
+      this.attachYoutubePlayer(iframe, this.activeVideo.id);
+    }
+  }
+
+  closePlayer(): void {
+    this.clearPlayerState();
+    void this.router.navigate(['/', this.previousPage]);
+    if (this.previousScrollY > 0) {
+      window.setTimeout(() => window.scrollTo(0, this.previousScrollY), 0);
+    }
+  }
+
+  private clearPlayerState(): void {
+    this.youtubePlayer?.destroy();
+    this.youtubePlayer = null;
+    if (this.fallbackRedirectTimer !== null) {
+      window.clearTimeout(this.fallbackRedirectTimer);
+      this.fallbackRedirectTimer = null;
+    }
+    this.activeVideo = null;
+    this.playerUrl = null;
+    this.playerLoading = false;
+    this.playerErrorMessage = '';
+    this.fallbackUrl = '';
+    this.updateView();
+  }
+
+  get pageTitle(): string {
+    const labels: Record<Page, string> = {
+      dashboard: 'Vue d’ensemble',
+      channels: 'Chaînes',
+      draw: 'Tirage au sort',
+      videos: 'Toutes les vidéos',
+      history: 'Historique',
+      player: 'Lecture vidéo',
+    };
+    return labels[this.page];
+  }
+
+  get previousPageLabel(): string {
+    const labels: Record<Exclude<Page, 'player'>, string> = {
+      dashboard: 'Vue d’ensemble',
+      channels: 'Chaînes',
+      draw: 'Tirage au sort',
+      videos: 'Toutes les vidéos',
+      history: 'Historique',
+    };
+    return labels[this.previousPage];
+  }
+
+  private loadYouTubeIframeApi(): Promise<YouTubeApi> {
+    if (window.YT?.Player) return Promise.resolve(window.YT);
+    if (this.youtubeApiPromise) return this.youtubeApiPromise;
+
+    this.youtubeApiPromise = new Promise<YouTubeApi>((resolve, reject) => {
+      const previousCallback = window.onYouTubeIframeAPIReady;
+      const timeout = window.setTimeout(
+        () => reject(new Error('YouTube IFrame API timed out.')),
+        15000,
+      );
+      window.onYouTubeIframeAPIReady = () => {
+        try {
+          previousCallback?.();
+        } catch {
+          /* another consumer callback must not block this player */
+        }
+        if (window.YT?.Player) {
+          window.clearTimeout(timeout);
+          resolve(window.YT);
+        } else {
+          window.clearTimeout(timeout);
+          reject(new Error('YouTube IFrame API did not initialize.'));
+        }
+      };
+
+      let script = document.querySelector<HTMLScriptElement>(
+        'script[src="https://www.youtube.com/iframe_api"]',
+      );
+      const needsAppend = !script;
+      if (!script) {
+        script = document.createElement('script');
+        script.src = 'https://www.youtube.com/iframe_api';
+        script.async = true;
+      }
+      script.onerror = () => {
+        window.clearTimeout(timeout);
+        reject(new Error('Unable to load YouTube IFrame API.'));
+      };
+      if (needsAppend) document.head.appendChild(script);
+    }).catch((error) => {
+      this.youtubeApiPromise = null;
+      throw error;
+    });
+    return this.youtubeApiPromise;
+  }
+
+  private attachYoutubePlayer(iframe: HTMLIFrameElement, videoId: string): void {
+    if (!window.YT?.Player || this.activeVideo?.id !== videoId) return;
+    this.youtubePlayer?.destroy();
+    this.youtubePlayer = new window.YT.Player(iframe, {
+      events: {
+        onReady: (event) => {
+          this.youtubePlayer = event.target;
+          if (this.activeVideo?.id === videoId) {
+            this.playerLoading = false;
+            this.updateView();
+          }
+        },
+        onError: (event) => this.redirectToYouTube(videoId, this.youtubeErrorMessage(event.data)),
+      },
+    });
+  }
+
+  private youtubeErrorMessage(code: number): string {
+    if (code === 101 || code === 150)
+      return 'Le propriétaire de la vidéo interdit sa lecture intégrée.';
+    if (code === 100) return 'Cette vidéo est indisponible ou privée.';
+    if (code === 153) return 'YouTube ne peut pas vérifier l’origine de la lecture intégrée.';
+    if (code === 5) return 'Cette vidéo ne peut pas être lue dans le lecteur intégré.';
+    return 'YouTube a refusé la lecture intégrée de cette vidéo.';
+  }
+
+  private redirectToYouTube(videoId: string, reason: string): void {
+    if (this.activeVideo?.id !== videoId) return;
+    this.playerLoading = false;
+    this.playerErrorMessage = reason;
+    this.fallbackUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
+    this.updateView();
+    if (this.fallbackRedirectTimer !== null) window.clearTimeout(this.fallbackRedirectTimer);
+    this.fallbackRedirectTimer = window.setTimeout(() => {
+      if (this.activeVideo?.id === videoId && this.fallbackUrl)
+        window.location.assign(this.fallbackUrl);
+    }, 1400);
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    if (this.activeVideo) this.closePlayer();
+  }
+
+  flash(message: string): void {
+    this.notice = message;
+    this.updateView();
+    setTimeout(() => {
+      this.notice = '';
+      this.updateView();
+    }, 3000);
+  }
+
+  duration(seconds: number): string {
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const remainder = seconds % 60;
+    return hours
+      ? `${hours}:${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`
+      : `${minutes}:${String(remainder).padStart(2, '0')}`;
+  }
+
+  get watched(): number {
+    return this.stats.watched;
+  }
+  get unwatched(): number {
+    return this.stats.unwatched;
+  }
+  get ignored(): number {
+    return this.stats.ignored;
+  }
+  get total(): number {
+    return this.stats.total;
+  }
+}

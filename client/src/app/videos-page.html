@@ -1,0 +1,81 @@
+<div class="filter-bar">
+  <input
+    class="search-input"
+    [(ngModel)]="vm.search"
+    (ngModelChange)="vm.filtersChanged()"
+    placeholder="⌕  Rechercher une vidéo…"
+  /><select [(ngModel)]="vm.selectedChannel" (ngModelChange)="vm.filtersChanged()">
+    <option value="">Toutes les chaînes</option>
+    @for (c of vm.channels; track c.id) {
+      <option [value]="c.id">{{ c.title }}</option>
+    }</select
+  ><select [(ngModel)]="vm.filterStatus" (ngModelChange)="vm.filtersChanged()">
+    <option value="all">Tous les statuts</option>
+    <option value="unwatched">Non visionnées</option>
+    <option value="watched">Visionnées</option>
+    <option value="ignored">Ignorées</option></select
+  ><label class="check-label"
+    ><input type="checkbox" [(ngModel)]="vm.excludeShorts" (ngModelChange)="vm.filtersChanged()" />
+    Sans Shorts</label
+  >
+</div>
+@if (vm.selected.size) {
+  <div class="bulk-bar">
+    <strong>{{ vm.selected.size }} sélectionnée{{ vm.selected.size > 1 ? 's' : '' }}</strong
+    ><button class="bulk-status-action mark-unwatched" (click)="vm.bulk('unwatched')">À voir</button
+    ><button class="bulk-status-action mark-watched" (click)="vm.bulk('watched')">✓ Vue</button
+    ><button class="bulk-status-action mark-ignored" (click)="vm.bulk('ignored')">Ignorer</button
+    ><button (click)="vm.selected.clear()">Annuler</button>
+  </div>
+}
+@if (vm.videosLoading) {
+  <div class="inline-loader" role="status">
+    <span class="spinner spinner-large"></span><span>Actualisation des vidéos…</span>
+  </div>
+} @else {
+  <div class="video-grid">
+    @for (v of vm.videos; track v.id) {
+      <article class="video-card">
+        <label class="select-box"
+          ><input
+            type="checkbox"
+            [checked]="vm.selected.has(v.id)"
+            (change)="vm.toggle(v.id)" /></label
+        ><button
+          class="video-thumb"
+          (click)="vm.openPlayer(v)"
+          [attr.aria-label]="'Lire ' + v.title"
+        >
+          <img [src]="v.thumbnail" [alt]="v.title" /><span class="video-duration">{{
+            vm.duration(v.durationSeconds)
+          }}</span
+          ><span class="thumb-play" aria-hidden="true">▶</span>
+        </button>
+        <div class="video-body">
+          <h3>{{ v.title }}</h3>
+          <div class="video-date">{{ v.publishedAt | date: 'd MMM yyyy' }}</div>
+          <div class="video-controls">
+            <span class="status-pill" [class]="'status-pill ' + v.status">{{
+              v.status === 'watched' ? 'Visionnée' : v.status === 'ignored' ? 'Ignorée' : 'À voir'
+            }}</span><select
+              [class]="'status-select ' + v.status"
+              [disabled]="vm.savingStatuses.has(v.id)"
+              [ngModel]="v.status"
+              (ngModelChange)="vm.setStatus(v, $event)"
+            >
+              <option value="unwatched">Non visionnée</option>
+              <option value="watched">Visionnée</option>
+              <option value="ignored">Ignorée</option>
+            </select>
+          </div>
+        </div>
+      </article>
+    } @empty {
+      <div class="panel empty-state">
+        <span>▤</span>
+        <h3>Aucune vidéo trouvée</h3>
+        <p>Synchronisez une chaîne ou modifiez vos filtres.</p>
+      </div>
+    }
+  </div>
+}

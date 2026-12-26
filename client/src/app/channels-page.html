@@ -1,0 +1,59 @@
+<article class="panel add-panel" [class.is-loading]="vm.channelSaving">
+  <span class="add-icon">＋</span>
+  <div class="add-copy">
+    <h3>Ajouter une chaîne YouTube</h3>
+    <p>Collez l’URL, le handle ou l’identifiant d’une chaîne publique.</p>
+  </div>
+  <form (ngSubmit)="vm.addChannel()">
+    <input
+      name="channel"
+      [(ngModel)]="vm.channelInput"
+      placeholder="youtube.com/@nomdelachaine"
+      required
+    /><button class="primary" [disabled]="vm.channelSaving">
+      @if (vm.channelSaving) {
+        <span class="spinner"></span> Ajout et synchronisation…
+      } @else {
+        Ajouter la chaîne
+      }
+    </button>
+  </form>
+</article>
+<div class="section-title">
+  <h2>
+    Chaînes enregistrées <span class="count">{{ vm.channels.length }}</span>
+  </h2>
+  <span class="muted">{{ vm.total | number }} vidéos au total</span>
+</div>
+<div class="channel-cards">
+  @for (c of vm.channels; track c.id) {
+    <article class="panel channel-card" [class.is-loading]="vm.syncingChannels.has(c.id)">
+      <img class="channel-avatar" [src]="c.thumbnail" [alt]="c.title" />
+      <div class="channel-info">
+        <h3>{{ c.title }}</h3>
+        <a [href]="'https://youtube.com/channel/' + c.id" target="_blank"
+          >youtube.com/channel/{{ c.id }}</a
+        >
+        <div class="channel-meta">
+          <b>{{ c.video_count | number }}</b> vidéos <span>·</span> synchronisée
+          {{ c.synced_at ? (c.synced_at | date: 'd MMM yyyy, HH:mm') : 'jamais' }}
+        </div>
+      </div>
+      <div class="channel-actions">
+        <button class="subtle-btn" [disabled]="vm.syncingChannels.has(c.id)" (click)="vm.sync(c)">
+          @if (vm.syncingChannels.has(c.id)) {
+            <span class="spinner spinner-dark"></span> Synchronisation…
+          } @else {
+            ↻ Synchroniser
+          }</button
+        ><button class="icon-btn" (click)="vm.remove(c)" title="Supprimer">⋯</button>
+      </div>
+    </article>
+  } @empty {
+    <article class="panel empty-state">
+      <span>◎</span>
+      <h3>Votre bibliothèque commence ici</h3>
+      <p>Ajoutez une chaîne publique pour importer ses vidéos.</p>
+    </article>
+  }
+</div>

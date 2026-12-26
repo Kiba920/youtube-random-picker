@@ -1,0 +1,109 @@
+<section class="heading-row">
+  <div>
+    <div class="eyebrow">VOTRE BIBLIOTHÈQUE VIDÉO</div>
+    <h1>Bonjour, prêt à regarder ? <span class="wave">✦</span></h1>
+    <p class="muted">Un nouvel épisode vous attend peut-être.</p>
+  </div>
+  <button class="primary" (click)="vm.go('draw')"><span>✳</span> Lancer un tirage</button>
+</section>
+<section class="stats-grid">
+  <article class="stat-card">
+    <div class="stat-top">
+      <span class="stat-icon blue">▤</span><span class="stat-tag">CATALOGUE</span>
+    </div>
+    <strong>{{ vm.total | number }}</strong>
+    <div class="stat-caption">
+      vidéos dans {{ vm.channels.length }} chaîne{{ vm.channels.length === 1 ? '' : 's' }}
+    </div>
+  </article>
+  <article class="stat-card">
+    <div class="stat-top">
+      <span class="stat-icon green">✓</span><span class="stat-tag">À DÉCOUVRIR</span>
+    </div>
+    <strong>{{ vm.unwatched | number }}</strong>
+    <div class="stat-caption">vidéos encore disponibles</div>
+  </article>
+  <article class="stat-card">
+    <div class="stat-top">
+      <span class="stat-icon lilac">◷</span><span class="stat-tag">VISIONNÉES</span>
+    </div>
+    <strong>{{ vm.watched | number }}</strong>
+    <div class="stat-caption">vidéos déjà regardées</div>
+  </article>
+  <article class="stat-card">
+    <div class="stat-top">
+      <span class="stat-icon coral">↗</span><span class="stat-tag">TIRAGES</span>
+    </div>
+    <strong>{{ vm.stats.draws | number }}</strong>
+    <div class="stat-caption">sélections effectuées</div>
+  </article>
+</section>
+<section class="dashboard-grid">
+  <article class="panel welcome-panel">
+    <div class="panel-heading">
+      <div>
+        <div class="eyebrow">LE HASARD FAIT BIEN LES CHOSES</div>
+        <h2>À vous de jouer.</h2>
+      </div>
+      <span class="sparkle">✳</span>
+    </div>
+    <p>
+      Choisissez une chaîne, ajustez vos préférences et laissez-nous trouver votre prochaine vidéo.
+    </p>
+    <button class="primary" (click)="vm.go('draw')">Tirer une vidéo <span>↗</span></button>
+    <div class="welcome-art"><span>▶</span><i></i><i></i><i></i></div>
+  </article>
+  <article class="panel">
+    <div class="panel-heading">
+      <div>
+        <div class="eyebrow">VOTRE ACTIVITÉ</div>
+        <h2>Récemment tirées</h2>
+      </div>
+      <button class="text-btn" (click)="vm.go('history')">Tout voir ↗</button>
+    </div>
+    <div class="recent-list">
+      @for (d of vm.draws.slice(0, 4); track d.id) {
+        <button
+          class="recent-item recent-play"
+          (click)="
+            vm.openPlayer({
+              id: d.videoId,
+              title: d.title,
+              thumbnail: d.thumbnail,
+              publishedAt: d.publishedAt,
+              durationSeconds: d.durationSeconds,
+              status: d.status,
+            })
+          "
+        >
+          <img [src]="d.thumbnail" [alt]="d.title" /><span class="recent-copy"
+            ><strong>{{ d.title }}</strong
+            ><small>{{ d.drawnAt | date: 'd MMM, HH:mm' }}</small></span
+          ><span class="tiny-play">▶</span>
+        </button>
+      } @empty {
+        <div class="empty-inline">Vos prochains tirages apparaîtront ici.</div>
+      }
+    </div>
+  </article>
+</section>
+<section class="panel channel-summary">
+  <div class="panel-heading">
+    <div>
+      <div class="eyebrow">VOS SOURCES</div>
+      <h2>Chaînes suivies</h2>
+    </div>
+    <button class="text-btn" (click)="vm.go('channels')">Gérer les chaînes ↗</button>
+  </div>
+  <div class="channel-row">
+    @for (c of vm.channels.slice(0, 4); track c.id) {
+      <div class="channel-chip">
+        <img [src]="c.thumbnail" [alt]="c.title" /><span
+          >{{ c.title }}<small>{{ c.video_count }} vidéos</small></span
+        ><i></i>
+      </div>
+    } @empty {
+      <div class="empty-inline">Ajoutez une chaîne pour commencer votre collection.</div>
+    }
+  </div>
+</section>

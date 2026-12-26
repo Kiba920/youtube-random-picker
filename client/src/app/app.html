@@ -1,0 +1,128 @@
+<div class="shell">
+  <aside class="sidebar">
+    <a class="brand" (click)="go('dashboard')">
+      <span class="brand-mark">▶</span>
+      <span>random<span class="brand-light">picker</span><small>YOUTUBE COMPANION</small></span>
+    </a>
+
+    <div class="nav-label">ESPACE DE TRAVAIL</div>
+    <nav>
+      <button [class.active]="page === 'dashboard'" (click)="go('dashboard')">
+        <span>▦</span> Vue d’ensemble
+      </button>
+      <button [class.active]="page === 'draw'" (click)="go('draw')">
+        <span>✳</span> Tirage au sort
+      </button>
+      <button [class.active]="page === 'channels'" (click)="go('channels')">
+        <span>◎</span> Chaînes <b>{{ channels.length }}</b>
+      </button>
+      <button [class.active]="page === 'videos'" (click)="go('videos')">
+        <span>▤</span> Toutes les vidéos
+      </button>
+      <button [class.active]="page === 'history'" (click)="go('history')">
+        <span>◷</span> Historique
+      </button>
+    </nav>
+
+    <div class="sidebar-bottom">
+      <div class="api-status">
+        <i></i>
+        <span>Application locale<small>Vos données restent privées</small></span>
+      </div>
+      <div class="version">YOUTUBE RANDOM PICKER <span>v1.0</span></div>
+    </div>
+  </aside>
+
+  <main class="main-area">
+    <header class="topbar">
+      <div class="crumb">
+        BIBLIOTHÈQUE <span>/</span> <strong>{{ pageTitle }}</strong>
+      </div>
+      <div class="top-actions">
+        <button class="icon-btn" (click)="toggleTheme()" aria-label="Changer de thème">
+          {{ dark ? '☼' : '◐' }}
+        </button>
+        <span class="avatar">RP</span>
+      </div>
+    </header>
+
+    <div
+      class="top-progress"
+      [class.active]="refreshing || channelSaving || drawBusy"
+      aria-hidden="true"
+    >
+      <span></span>
+    </div>
+    @if (error) {
+      <div class="alert">
+        <span>ⓘ {{ error }}</span
+        ><button (click)="error = ''">×</button>
+      </div>
+    }
+    @if (notice) {
+      <div class="toast">✓ {{ notice }}</div>
+    }
+
+    <div class="content">
+      @if (initialLoading) {
+        <section class="initial-loader" role="status">
+          <span class="spinner spinner-large"></span>
+          <strong>Préparation de votre bibliothèque</strong>
+          <small>Chargement des chaînes, vidéos et tirages…</small>
+        </section>
+      } @else {
+        <router-outlet [routerOutletData]="routerOutletData"></router-outlet>
+      }
+    </div>
+  </main>
+
+  @if (drawBusy || rouletteSpinning) {
+    <div
+      class="spin-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Tirage aléatoire en cours"
+    >
+      <div class="spin-overlay-content">
+        <div class="spin-overlay-kicker">OUVERTURE DE VOTRE SÉLECTION</div>
+        <h2>{{ drawBusy ? 'Préparation du tirage…' : 'La chance est en train de tourner' }}</h2>
+        <p>Le carrousel ralentira et s’arrêtera sur une vidéo.</p>
+        <div
+          class="roulette-reel overlay-reel"
+          #rouletteViewport
+          [class.is-spinning]="rouletteSpinning"
+        >
+          <div class="reel-pointer" aria-hidden="true">▼</div>
+          <div
+            class="reel-track"
+            #rouletteTrack
+            [class.rolling]="carouselTransition"
+            [style.transform]="'translate3d(' + carouselOffset + 'px,0,0)'"
+          >
+            @for (slot of carouselItems; track slot.key) {
+              <div
+                class="reel-card"
+                [class.winner]="showDrawResult && slot.key === carouselWinnerIndex"
+              >
+                <img [src]="slot.video.thumbnail" [alt]="slot.video.title" />
+                <span class="reel-duration">{{ duration(slot.video.durationSeconds) }}</span>
+                <strong>{{ slot.video.title }}</strong>
+              </div>
+            } @empty {
+              <div class="reel-empty">
+                <span>✦</span><strong>Préparation des vidéos…</strong
+                ><small>La roulette va bientôt démarrer</small>
+              </div>
+            }
+          </div>
+          <div class="reel-edge reel-edge-left"></div>
+          <div class="reel-edge reel-edge-right"></div>
+        </div>
+        <div class="spin-overlay-status">
+          <span class="spinner spinner-large"></span
+          >{{ drawBusy ? 'Sélection des vidéos éligibles…' : 'Le tirage est en cours' }}
+        </div>
+      </div>
+    </div>
+  }
+</div>

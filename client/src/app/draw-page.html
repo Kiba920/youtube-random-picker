@@ -1,0 +1,110 @@
+<div class="draw-layout">
+  <article class="panel draw-card" [class.is-loading]="vm.drawBusy || vm.rouletteSpinning">
+    <div class="draw-orbit" [class.spinning-orbit]="vm.drawBusy || vm.rouletteSpinning">
+      <div class="orbit-ring ring-one"></div>
+      <div class="orbit-ring ring-two"></div>
+      <div class="draw-center">▶</div>
+      <span class="orbit-dot dot-a">✦</span><span class="orbit-dot dot-b">✳</span
+      ><span class="orbit-dot dot-c">✧</span>
+    </div>
+    <div class="eyebrow centered">VOTRE PROCHAINE DÉCOUVERTE</div>
+    <h2 class="centered">Prêt·e pour la surprise ?</h2>
+    <p class="muted centered">Une roulette de miniatures ralentit jusqu’à votre prochaine vidéo.</p>
+    @if (vm.showDrawResult && vm.result) {
+      <div class="reel-winner-note">✦ Le tirage s’arrête sur votre vidéo</div>
+    }
+    <div class="draw-filters">
+      <label
+        >Chaîne<select [(ngModel)]="vm.selectedChannel">
+          <option value="">Toutes les chaînes</option>
+          @for (c of vm.channels; track c.id) {
+            <option [value]="c.id">{{ c.title }}</option>
+          }
+        </select></label
+      >
+      <div class="duration-filter">
+        <label
+          >Min. (min)<input
+            type="number"
+            min="0"
+            [(ngModel)]="vm.minDuration"
+            placeholder="0" /></label
+        ><label
+          >Max. (min)<input
+            type="number"
+            min="0"
+            [(ngModel)]="vm.maxDuration"
+            placeholder="Sans limite"
+        /></label>
+      </div>
+      <div class="draw-option-row">
+        <label class="check-label"
+          ><input type="checkbox" [(ngModel)]="vm.excludeShorts" /> Exclure les Shorts (≤ 60
+          s)</label
+        ><label class="check-label sound-toggle"
+          ><input type="checkbox" [(ngModel)]="vm.soundEnabled" /> Son mécanique</label
+        >
+      </div>
+    </div>
+    <button
+      class="primary draw-button"
+      [disabled]="vm.drawBusy || vm.rouletteSpinning || !vm.unwatched"
+      (click)="vm.draw()"
+    >
+      @if (vm.drawBusy) {
+        <span class="spinner"></span> Préparation…
+      } @else if (vm.rouletteSpinning) {
+        <span class="spinner"></span> Le carrousel tourne…
+      } @else {
+        ✳ Tirer une vidéo au hasard
+      }</button
+    ><small class="draw-available">{{ vm.unwatched | number }} vidéos disponibles</small>
+  </article>
+  <article class="panel result-panel">
+    <div class="panel-heading">
+      <div>
+        <div class="eyebrow">RÉSULTAT DU TIRAGE</div>
+        <h2>Votre sélection</h2>
+      </div>
+      <span class="result-star">✦</span>
+    </div>
+    @if (vm.result && vm.showDrawResult) {
+      <div class="result-video">
+        <button
+          class="result-thumb"
+          (click)="vm.openPlayer(vm.result!)"
+          [attr.aria-label]="'Lire ' + vm.result.title"
+        >
+          <img [src]="vm.result.thumbnail" [alt]="vm.result.title" /><span>▶</span
+          ><small>{{ vm.duration(vm.result.durationSeconds) }}</small>
+        </button>
+        <div class="result-title">{{ vm.result.title }}</div>
+        <div class="result-meta">
+          {{ vm.result.publishedAt | date: 'd MMMM yyyy' }} ·
+          {{ vm.duration(vm.result.durationSeconds) }}
+        </div>
+        <div class="result-actions">
+          <button class="primary" (click)="vm.openPlayer(vm.result!)">▶ Lire ici</button
+          ><button
+            class="subtle-btn status-action"
+            [class.undo-watched]="vm.result.status === 'watched'"
+            [class.mark-as-watched]="vm.result.status !== 'watched'"
+            (click)="vm.toggleWatched(vm.result!)"
+          >
+            {{ vm.result.status === 'watched' ? '↶ Annuler « vue »' : '✓ Marquer vue' }}</button
+          ><button class="subtle-btn" (click)="vm.draw()">↻ Autre tirage</button>
+        </div>
+      </div>
+    } @else {
+      <div class="result-empty">
+        @if (vm.rouletteSpinning) {
+          <span class="spinner spinner-large"></span>
+          <p>Le carrousel ralentit…<br />la vidéo gagnante arrive.</p>
+        } @else {
+          <span>▱</span>
+          <p>Votre vidéo tirée au sort<br />apparaîtra ici.</p>
+        }
+      </div>
+    }
+  </article>
+</div>
