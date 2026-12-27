@@ -1,4 +1,7 @@
-import { provideHttpClient } from '@angular/common/http';
+import { Root } from './root';
+import { Session, sessionInterceptor, api } from './auth/session';
+import { ProfilePage } from './profile/profile-page';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
@@ -6,25 +9,32 @@ import { By } from '@angular/platform-browser';
 import { App } from './app';
 import { routes } from './app.routes';
 import { provideRouter } from '@angular/router';
-import { DrawPage } from './draw-page';
+import { DrawPage } from './draw/draw-page';
 
 describe('App', () => {
   let http: HttpTestingController;
   let originalYoutubeApi: Window['YT'];
   let latestPlayerOptions: any;
+  let changePlayerState: (data: number) => void;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [App],
-      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter(routes)],
+      imports: [Root],
+      providers: [
+        provideHttpClient(withInterceptors([sessionInterceptor])),
+        provideHttpClientTesting(),
+        provideRouter(routes),
+      ],
     }).compileComponents();
     http = TestBed.inject(HttpTestingController);
     originalYoutubeApi = window.YT;
     latestPlayerOptions = undefined;
     window.YT = {
+      PlayerState: { PLAYING: 1 },
       Player: class {
         constructor(_element: HTMLElement, options: any) {
           latestPlayerOptions = options;
+          changePlayerState = (data) => options.events.onStateChange({ data, target: this });
           queueMicrotask(() => options.events.onReady({ target: this }));
         }
         destroy() {}
@@ -37,33 +47,182 @@ describe('App', () => {
     window.YT = originalYoutubeApi;
   });
 
-  async function fixtureWithLoadedData() {
-    const fixture = TestBed.createComponent(App);
+  const user = {
+    id: 8,
+    displayName: 'Léa Bernard',
+    email: 'lea@example.com',
+    createdAt: '2026-01-02T00:00:00Z',
+  };
+
+  async function open(path: string, loggedIn: boolean, google = false) {
+    const fixture = TestBed.createComponent(Root);
     fixture.autoDetectChanges();
-    await TestBed.inject(Router).navigateByUrl('/dashboard');
+    const session = TestBed.inject(Session).restore();
+    const request = http.expectOne(api + '/auth/me');
+    expect(request.request.withCredentials).toBe(true);
+    if (loggedIn) request.flush(user);
+    else request.flush({}, { status: 401, statusText: 'Unauthorized' });
+    await session;
+    await TestBed.inject(Router).navigateByUrl(path);
+    fixture.detectChanges();
+    if (!loggedIn && !google) http.expectOne(api + '/auth/google/config').flush({ clientId: null });
+    return fixture;
+  }
+
+  async function fixtureWithLoadedData() {
+    const fixture = await open('/dashboard', true);
     http.expectOne('http://localhost:3000/api/channels').flush([]);
-    http
-      .expectOne((request) => request.url.startsWith('http://localhost:3000/api/videos'))
-      .flush([]);
+
     http.expectOne('http://localhost:3000/api/draws').flush([]);
     http
       .expectOne('http://localhost:3000/api/stats')
       .flush({ total: 3, unwatched: 2, watched: 1, ignored: 0, draws: 4 });
-    await fixture.whenStable();
-    return fixture;
+    await expect.poll(() => fixture.nativeElement.querySelector('.initial-loader')).toBeNull();
+    http
+      .expectOne(api + '/youtube/status')
+      .flush({ configured: true, connected: false, phase: 'idle' });
+    return { fixture, app: fixture.debugElement.query(By.directive(App)).componentInstance as App };
   }
 
-  it('renders the dashboard after its initial requests finish', async () => {
-    const fixture = await fixtureWithLoadedData();
+  it('redirects guests to Google sign-in before loading any library', async () => {
+    const fixture = await open('/profile', false);
     await fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/login');
+    expect(document.title).toBe('Connexion · TubePick');
+    expect(fixture.nativeElement.querySelector('.brand')?.textContent).toContain('TubePick');
+    expect(fixture.nativeElement.querySelector('.shell')).toBeNull();
+    expect(fixture.nativeElement.querySelector('form')).toBeNull();
+    await expect
+      .poll(() => fixture.nativeElement.textContent)
+      .toContain('La connexion Google n’est pas configurée');
+  });
+
+  it('redirects old registration links to the same login page', async () => {
+    const fixture = await open('/register', false);
+    await fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/login');
+    expect(fixture.nativeElement.querySelector('input')).toBeNull();
+  });
+
+  it('signs in with Google and shows the profile without a password form', async () => {
+    const fixture = await open('/login', false, true);
+    const clientId = 'test.apps.googleusercontent.com';
+    const originalGoogle = window.google;
+    let callback: (response: { credential: string }) => void;
+    let script: HTMLScriptElement | null = null;
+    try {
+      window.google = {
+        accounts: {
+          id: {
+            initialize(options) {
+              expect(options.client_id).toBe(clientId);
+              expect(options.nonce).toBe('browser-nonce');
+              callback = options.callback;
+            },
+            renderButton(element) {
+              element.textContent = 'Google';
+            },
+          },
+        },
+      };
+      http.expectOne(api + '/auth/google/config').flush({ clientId, nonce: 'browser-nonce' });
+      await Promise.resolve();
+      script = document.querySelector('script[src^="https://accounts.google.com/gsi/client"]');
+      script!.dispatchEvent(new Event('load'));
+      await expect
+        .poll(() => fixture.nativeElement.querySelector('.google-target')?.textContent)
+        .toBe('Google');
+      callback!({ credential: 'from-google' });
+      const request = http.expectOne(api + '/auth/google');
+      expect(request.request.body).toEqual({ credential: 'from-google' });
+      expect(request.request.withCredentials).toBe(true);
+      request.flush(user);
+      await expect.poll(() => TestBed.inject(Router).url).toBe('/dashboard');
+      fixture.detectChanges();
+      http.expectOne(api + '/channels').flush([]);
+
+      http.expectOne(api + '/draws').flush([]);
+      http
+        .expectOne(api + '/stats')
+        .flush({ total: 0, watched: 0, unwatched: 0, ignored: 0, draws: 0 });
+      await expect
+        .poll(() => fixture.nativeElement.querySelector('app-subscriptions'))
+        .toBeTruthy();
+      http
+        .expectOne(api + '/youtube/status')
+        .flush({ configured: true, connected: false, phase: 'idle' });
+      await expect
+        .poll(() => fixture.nativeElement.textContent)
+        .toContain('Importer mes abonnements');
+      await TestBed.inject(Router).navigateByUrl('/profile');
+      await expect.poll(() => fixture.nativeElement.textContent).toContain('Compte Google associé');
+      expect(fixture.nativeElement.querySelector('input[type=password]')).toBeNull();
+    } finally {
+      window.google = originalGoogle;
+      script?.remove();
+    }
+  });
+
+  it('edits the profile and removes the workspace on logout', async () => {
+    const { fixture, app } = await fixtureWithLoadedData();
+    app.go('profile');
+    await expect.poll(() => fixture.nativeElement.querySelector('.identity')).toBeTruthy();
+    http.expectNone(api + '/auth/google/config');
+    await fixture.whenStable();
+    const profile = fixture.debugElement.query(By.directive(ProfilePage))
+      .componentInstance as ProfilePage;
+    expect(fixture.nativeElement.textContent).toContain(user.email);
+    profile.displayName = 'Alex';
+    const rename = profile.submit('rename');
+    const req = http.expectOne(api + '/profile');
+    expect(req.request.headers.get('X-Picker-User')).toBe('8');
+    expect(req.request.body).toEqual({ displayName: 'Alex' });
+    req.flush({ ...user, displayName: 'Alex' });
+    await rename;
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('.top-actions .avatar').textContent.trim()).toBe(
+      'A',
+    );
+    const logout = profile.submit('logout');
+    http.expectOne(api + '/auth/logout').flush(null);
+    await logout;
+    await expect.poll(() => TestBed.inject(Router).url).toBe('/login');
+    fixture.detectChanges();
+    http.expectOne(api + '/auth/google/config').flush({ clientId: null });
+    await fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/login');
+    expect(fixture.nativeElement.querySelector('.shell')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain(user.email);
+  });
+
+  it('closes the workspace when a session expires', async () => {
+    const { fixture, app } = await fixtureWithLoadedData();
+    const loading = app.filtersChanged();
+    http.expectOne(api + '/videos?offset=0').flush({}, { status: 401, statusText: 'Unauthorized' });
+    await loading;
+    await expect.poll(() => TestBed.inject(Router).url).toBe('/login');
+    fixture.detectChanges();
+    http.expectOne(api + '/auth/google/config').flush({ clientId: null });
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('.shell')).toBeNull();
+    expect(TestBed.inject(Router).url).toBe('/login');
+  });
+
+  it('renders the dashboard after its initial requests finish', async () => {
+    const { fixture } = await fixtureWithLoadedData();
+    await fixture.whenStable();
+    expect(document.title).toBe('Vue d’ensemble · TubePick');
+    expect(fixture.nativeElement.querySelector('.sidebar .brand')?.textContent).toContain(
+      'TubePick',
+    );
+    expect(fixture.nativeElement.querySelector('.version')?.textContent).toContain('TubePick');
     expect(fixture.nativeElement.querySelector('h1')?.textContent).toContain('Bonjour');
     expect(fixture.nativeElement.querySelector('.initial-loader')).toBeNull();
   });
 
   it('shows a newly added channel without a page refresh', async () => {
-    const fixture = await fixtureWithLoadedData();
+    const { fixture, app } = await fixtureWithLoadedData();
     await fixture.whenStable();
-    const app = fixture.componentInstance;
     app.go('channels');
     app.channelInput = 'https://youtube.com/@example';
     const adding = app.addChannel();
@@ -79,9 +238,7 @@ describe('App', () => {
         synced_at: null,
       },
     ]);
-    http
-      .expectOne((request) => request.url.startsWith('http://localhost:3000/api/videos'))
-      .flush([]);
+
     http.expectOne('http://localhost:3000/api/draws').flush([]);
     http
       .expectOne('http://localhost:3000/api/stats')
@@ -93,9 +250,83 @@ describe('App', () => {
     expect(TestBed.inject(Router).url).toBe('/channels');
   });
 
+  it('returns to channels after consent and updates the library while videos sync', async () => {
+    const fixture = await open('/channels?youtube=connected', true);
+    const stats = { total: 0, drawable: 0, watched: 0, unwatched: 0, ignored: 0, draws: 0 };
+    http.expectOne(api + '/channels').flush([]);
+    http.expectOne(api + '/draws').flush([]);
+    http.expectOne(api + '/stats').flush(stats);
+    await expect.poll(() => fixture.nativeElement.querySelector('app-subscriptions')).toBeTruthy();
+    http.expectOne(api + '/youtube/status').flush({
+      configured: true,
+      connected: true,
+      phase: 'videos',
+      completed: 3,
+      importedVideos: 4,
+      total: 12,
+    });
+    await expect.poll(() => TestBed.inject(Router).url).toBe('/channels');
+    http.expectOne(api + '/channels').flush([]);
+    http.expectOne(api + '/stats').flush({ ...stats, total: 4, unwatched: 4, drawable: 4 });
+    await expect.poll(() => fixture.nativeElement.querySelector('progress')?.value).toBe(3);
+    expect(fixture.nativeElement.querySelector('.import-count').textContent).toContain(
+      '4 vidéos ajoutées',
+    );
+    await TestBed.inject(Router).navigateByUrl('/draw');
+    await expect
+      .poll(() => fixture.nativeElement.querySelector('.draw-button')?.disabled)
+      .toBe(false);
+    fixture.destroy();
+  });
+
+  it('keeps excluded subscriptions in the library and out of draws', async () => {
+    const { fixture, app } = await fixtureWithLoadedData();
+    await TestBed.inject(Router).navigateByUrl('/channels');
+    const channel = {
+      id: 'three',
+      title: 'Three',
+      thumbnail: '',
+      video_count: 2,
+      synced_at: null,
+      drawEnabled: true,
+      subscribed: true,
+    };
+    app.channels = [channel];
+    app.drawChannel = 'three';
+    app.selectedChannel = 'three';
+    fixture.detectChanges();
+    const toggle = fixture.nativeElement.querySelector('[role=switch]');
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    toggle.click();
+    const change = http.expectOne({ method: 'PATCH', url: api + '/channels/three' });
+    expect(change.request.body).toEqual({ drawEnabled: false });
+    change.flush(null);
+    await Promise.resolve();
+    http.expectOne(api + '/channels').flush([{ ...channel, drawEnabled: false }]);
+    http.expectOne(api + '/stats').flush({ ...app.stats, drawable: 0 });
+    await expect.poll(() => toggle.getAttribute('aria-checked')).toBe('false');
+    expect(app.drawChannels).toEqual([]);
+    expect(app.drawChannel).toBe('');
+    expect(app.selectedChannel).toBe('three');
+  });
+
+  it('shows additional videos in batches', async () => {
+    const { app } = await fixtureWithLoadedData();
+    const page = Array.from({ length: 61 }, (_, id) => ({ id: String(id) }));
+    const first = app.filtersChanged();
+    http.expectOne(api + '/videos?offset=0').flush(page);
+    await first;
+    expect(app.moreVideos).toBe(true);
+    expect(app.videos).toHaveLength(60);
+    const next = app.filtersChanged(true);
+    http.expectOne(api + '/videos?offset=60').flush(page.slice(60));
+    await next;
+    expect(app.moreVideos).toBe(false);
+    expect(app.videos).toHaveLength(61);
+  });
+
   it('renders the selected video as soon as the draw request finishes', async () => {
-    const fixture = await fixtureWithLoadedData();
-    const app = fixture.componentInstance;
+    const { fixture, app } = await fixtureWithLoadedData();
     app.go('draw');
     await fixture.whenStable();
     expect(fixture.debugElement.query(By.directive(DrawPage))?.componentInstance.vm).toBe(app);
@@ -105,6 +336,7 @@ describe('App', () => {
         request.url.startsWith('http://localhost:3000/api/videos') &&
         request.url.includes('status=unwatched'),
     );
+    expect(candidates.request.url).toContain('drawOnly=true');
     candidates.flush([
       {
         id: 'video-1',
@@ -153,8 +385,7 @@ describe('App', () => {
   });
 
   it('opens the dedicated player page and returns to the previous page', async () => {
-    const fixture = await fixtureWithLoadedData();
-    const app = fixture.componentInstance;
+    const { fixture, app } = await fixtureWithLoadedData();
     await app.openPlayer({ id: 'abcdefghijk', title: 'Embedded video' });
     await fixture.whenStable();
 
@@ -173,14 +404,14 @@ describe('App', () => {
   });
 
   it('restores the player when its route is opened directly', async () => {
-    const fixture = await fixtureWithLoadedData();
-    const app = fixture.componentInstance;
+    const { fixture, app } = await fixtureWithLoadedData();
 
     await TestBed.inject(Router).navigateByUrl('/player/abcdefghijk?from=videos');
     const videoRequest = http.expectOne('http://localhost:3000/api/videos/abcdefghijk');
     videoRequest.flush({
       id: 'abcdefghijk',
       title: 'Reloaded video',
+      rating: 7,
       thumbnail: '',
       publishedAt: '2026-01-01T00:00:00Z',
       durationSeconds: 120,
@@ -195,12 +426,207 @@ describe('App', () => {
       'Reloaded video',
     );
     expect(fixture.nativeElement.querySelector('iframe')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.stars input:checked').value).toBe('7');
+    expect(fixture.nativeElement.querySelectorAll('.stars .full')).toHaveLength(3);
+    expect(fixture.nativeElement.querySelectorAll('.stars .half')).toHaveLength(1);
+  });
+
+  it('distinguishes a zero rating from an unrated video in the player and catalog', async () => {
+    const { fixture, app } = await fixtureWithLoadedData();
+    const video = {
+      id: 'abcdefghijk',
+      title: 'Test',
+      publishedAt: '2026-01-01',
+      durationSeconds: 30,
+      status: 'unwatched',
+      rating: null,
+      communityRating: { average: null, count: 0 },
+    };
+    const element = fixture.nativeElement as HTMLElement;
+    await TestBed.inject(Router).navigateByUrl('/videos');
+    http.expectOne(api + '/videos?offset=0').flush([video]);
+    await fixture.whenStable();
+    expect(element.querySelector('.video-rating')).toBeNull();
+    const community = () => element.querySelector('app-community-rating')?.textContent;
+    expect(community()).toContain('Aucun vote');
+    await app.openPlayer(app.videos[0]);
+    await fixture.whenStable();
+    expect(element.querySelector('.rating-heading')?.textContent).toContain('Non notée');
+    expect(element.querySelector('app-rating-badge')).toBeNull();
+    element.querySelector<HTMLButtonElement>('.rating-labels button')!.click();
+    const save = http.expectOne({ method: 'PATCH', url: api + '/videos/abcdefghijk/rating' });
+    expect(save.request.body).toEqual({ rating: 0 });
+    save.flush({ rating: 0, communityRating: { average: 0, count: 1 } });
+    await fixture.whenStable();
+    expect(community()).toContain('0/10');
+    expect(community()).toContain('1 vote');
+    expect(element.querySelector('.rating-heading')?.textContent).toContain('0/10');
+    expect(element.querySelector('.rating-value span')?.textContent).toBe('Flop');
+    expect(element.querySelector('app-rating-badge')?.getAttribute('data-tier')).toBe('Flop');
+    expect(element.querySelector('app-rating-badge.rain')).toBeTruthy();
+    expect(app.activeVideo?.status).toBe('unwatched');
+    app.closePlayer();
+    await expect.poll(() => app.page).toBe('videos');
+    http.expectOne(api + '/videos?offset=0').flush([
+      { ...video, rating: 0, communityRating: { average: 4.5, count: 2 } },
+      { ...video, id: 'abcdefghijl', rating: 10 },
+    ]);
+    await expect
+      .poll(() => element.querySelector('.video-rating')?.textContent)
+      .toContain('0/10 · Flop');
+    expect(community()).toContain('4,5/10');
+    expect(community()).toContain('2 votes');
+    expect(element.querySelector('.video-rating[data-tier="Flop"]')).toBeTruthy();
+    expect(element.querySelector('.video-rating[data-tier="Masterclass"] i')).toBeTruthy();
+    await app.openPlayer(app.videos[0]);
+    await fixture.whenStable();
+    element.querySelector<HTMLButtonElement>('.rating-heading button')!.click();
+    const clear = http.expectOne(api + '/videos/abcdefghijk/rating');
+    expect(clear.request.body).toEqual({ rating: null });
+    clear.flush({ rating: null, communityRating: { average: 9, count: 1 } });
+    await fixture.whenStable();
+    expect(community()).toContain('9/10');
+    expect(app.videos[0].communityRating).toEqual({ average: 9, count: 1 });
+    expect(element.querySelector('.rating-heading')?.textContent).toContain('Non notée');
+  });
+
+  it('previews each half-star without saving until clicked and cancels on pointer exit', async () => {
+    const { fixture, app } = await fixtureWithLoadedData();
+    await app.openPlayer({ id: 'abcdefghijk', title: 'Test', rating: 4 });
+    await fixture.whenStable();
+    const stars = fixture.nativeElement.querySelector('.stars') as HTMLElement;
+    const options = stars.querySelectorAll('input');
+    expect(options).toHaveLength(10);
+    expect(fixture.nativeElement.querySelector('input[type=range]')).toBeNull();
+    const score = () => fixture.nativeElement.querySelector('.rating-heading strong').textContent;
+    const label = () => fixture.nativeElement.querySelector('.rating-value span').textContent;
+    const tooltip = () => stars.querySelector('[role=tooltip]');
+    const labels = [
+      'Flop',
+      'Flop',
+      'Bof',
+      'Bof',
+      'Meh',
+      'Bon',
+      'Bon',
+      'Cool',
+      'Cool',
+      'Masterclass',
+    ];
+    expect(tooltip()).toBeNull();
+    for (const [index, option] of options.entries()) {
+      option.dispatchEvent(new Event('pointerenter'));
+      fixture.detectChanges();
+      expect(score()).toBe(index + 1 + '/10');
+      expect(label()).toBe(labels[index]);
+      const badge = fixture.nativeElement.querySelector('app-rating-badge');
+      expect(badge.getAttribute('data-tier')).toBe(labels[index]);
+      expect(badge.classList.contains('rain')).toBe(false);
+      expect(!!badge.querySelector('i')).toBe(index === 9);
+      expect(tooltip()?.textContent).toBe(score() + ' · ' + labels[index]);
+      expect(option.getAttribute('aria-label')).toBe(index + 1 + ' sur 10, ' + labels[index]);
+      expect(stars.querySelectorAll('.full')).toHaveLength(Math.floor((index + 1) / 2));
+      expect(stars.querySelectorAll('.half')).toHaveLength((index + 1) % 2);
+      expect(options[3].checked).toBe(true);
+    }
+    stars.dispatchEvent(new Event('pointerleave'));
+    fixture.detectChanges();
+    expect(score()).toBe('4/10');
+    expect(label()).toBe('Bof');
+    expect(fixture.nativeElement.querySelector('app-rating-badge i')).toBeNull();
+    expect(tooltip()).toBeNull();
+    http.expectNone(api + '/videos/abcdefghijk/rating');
+    options[6].dispatchEvent(new Event('pointerenter'));
+    options[6].click();
+    stars.dispatchEvent(new Event('pointerleave'));
+    const save = http.expectOne(api + '/videos/abcdefghijk/rating');
+    expect(save.request.body).toEqual({ rating: 7 });
+    save.flush({ rating: 7 });
+    await fixture.whenStable();
+    expect(score()).toBe('7/10');
+    expect(label()).toBe('Bon');
+    expect(options[6].checked).toBe(true);
+  });
+
+  it('saves star clicks in order and restores the last saved value on error', async () => {
+    const { fixture, app } = await fixtureWithLoadedData();
+    await app.openPlayer({ id: 'abcdefghijk', title: 'Test', rating: 6 });
+    await fixture.whenStable();
+    const url = api + '/videos/abcdefghijk/rating';
+    const options = fixture.nativeElement.querySelectorAll('.stars input');
+    options[6].click();
+    const first = http.expectOne(url);
+    expect(first.request.body).toEqual({ rating: 7 });
+    for (const index of [7, 8, 9]) options[index].click();
+    http.expectNone(url);
+    first.flush({ rating: 7 });
+    await Promise.resolve();
+    const last = http.expectOne(url);
+    expect(last.request.body).toEqual({ rating: 10 });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.rating-heading').textContent).toContain('10/10');
+    last.flush({}, { status: 500, statusText: 'Error' });
+    await expect.poll(() => options[6].checked).toBe(true);
+    expect(app.activeVideo?.rating).toBe(7);
+    expect(fixture.nativeElement.textContent).toContain('Impossible d’enregistrer la note.');
+  });
+
+  it('marks a video watched only when playback starts and respects undo on resume', async () => {
+    const { fixture, app } = await fixtureWithLoadedData();
+    const video = { id: 'abcdefghijk', title: 'Test', status: 'unwatched' } as const;
+    app.draws = [{ videoId: video.id, status: video.status }];
+    await app.openPlayer(video);
+    await fixture.whenStable();
+    const url = api + '/videos/abcdefghijk/status';
+    for (const state of [-1, 5, 3, 2]) changePlayerState(state);
+    http.expectNone(url);
+
+    changePlayerState(1);
+    changePlayerState(1);
+    const update = http.expectOne({ method: 'PATCH', url });
+    expect(update.request.body).toEqual({ status: 'watched' });
+    update.flush({ ok: true });
+    await Promise.resolve();
+    http.expectOne(api + '/stats').flush({ total: 3, unwatched: 1, watched: 2 });
+    await fixture.whenStable();
+    expect(app.activeVideo?.status).toBe('watched');
+    expect(app.draws[0].status).toBe('watched');
+    expect(app.watched).toBe(2);
+
+    fixture.nativeElement.querySelector('.watch-page .status-action').click();
+    const undo = http.expectOne({ method: 'PATCH', url });
+    expect(undo.request.body).toEqual({ status: 'unwatched' });
+    undo.flush({ ok: true });
+    await Promise.resolve();
+    http.expectOne(api + '/stats').flush({ total: 3, unwatched: 2, watched: 1 });
+    await fixture.whenStable();
+    changePlayerState(2);
+    changePlayerState(1);
+    http.expectNone(url);
+    expect(app.activeVideo?.status).toBe('unwatched');
+    expect(app.draws[0].status).toBe('unwatched');
+  });
+
+  it('ignores playback events from a previous player for the same video', async () => {
+    const { fixture, app } = await fixtureWithLoadedData();
+    const video = { id: 'abcdefghijk', title: 'Test' };
+    await app.openPlayer(video);
+    await fixture.whenStable();
+    const previousStateChange = changePlayerState;
+    app.closePlayer();
+    await fixture.whenStable();
+    await app.openPlayer(video);
+    await fixture.whenStable();
+    previousStateChange(1);
+    http.expectNone(api + '/videos/abcdefghijk/status');
   });
 
   it('lets the user undo the watched status', async () => {
-    const fixture = await fixtureWithLoadedData();
-    const app = fixture.componentInstance;
+    const { fixture, app } = await fixtureWithLoadedData();
     await app.openPlayer({ id: 'abcdefghijk', title: 'Already watched', status: 'watched' });
+    await fixture.whenStable();
+    changePlayerState(1);
+    http.expectNone(api + '/videos/abcdefghijk/status');
     app.toggleWatched(app.activeVideo!);
 
     const update = http.expectOne({
@@ -220,8 +646,7 @@ describe('App', () => {
   });
 
   it('redirects to YouTube when the embedded player reports a restriction', async () => {
-    const fixture = await fixtureWithLoadedData();
-    const app = fixture.componentInstance;
+    const { fixture, app } = await fixtureWithLoadedData();
     await app.openPlayer({ id: 'abcdefghijk', title: 'Blocked embed' });
     await fixture.whenStable();
 
@@ -234,8 +659,7 @@ describe('App', () => {
   });
 
   it('keeps dashboard counters global while catalog filters change', async () => {
-    const fixture = await fixtureWithLoadedData();
-    const app = fixture.componentInstance;
+    const { fixture, app } = await fixtureWithLoadedData();
     app.selectedChannel = 'channel-filtered';
     app.filterStatus = 'watched';
     const filtering = app.filtersChanged();

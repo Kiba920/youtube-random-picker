@@ -11,7 +11,7 @@
           <h3>{{ d.title }}</h3>
           <span>{{ d.drawnAt | date: 'EEEE d MMMM yyyy, HH:mm' }}</span>
         </div>
-        <span class="history-vm.duration">{{ vm.duration(d.durationSeconds) }}</span><button
+        <span class="history-duration">{{ vm.duration(d.durationSeconds) }}</span><button
           class="subtle-btn"
           (click)="
             vm.openPlayer({
@@ -21,6 +21,8 @@
               publishedAt: d.publishedAt,
               durationSeconds: d.durationSeconds,
               status: d.status,
+              rating: d.rating,
+              communityRating: d.communityRating,
             })
           "
         >

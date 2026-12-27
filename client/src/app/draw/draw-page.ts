@@ -1,13 +1,13 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { PageContext } from './page-context';
+import { PageContext } from '../page-context';
 
 @Component({
-  selector: 'app-channels-page',
+  selector: 'app-draw-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.Default,
   imports: [DatePipe, DecimalPipe, FormsModule],
-  templateUrl: './channels-page.html',
+  templateUrl: './draw-page.html',
 })
-export class ChannelsPage extends PageContext {}
+export class DrawPage extends PageContext {}

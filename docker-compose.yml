@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: youtube_picker
+      POSTGRES_USER: picker
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-picker_local_dev}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - youtube_picker_postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U picker -d youtube_picker"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  youtube_picker_postgres:

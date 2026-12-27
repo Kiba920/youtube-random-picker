@@ -1,14 +1,22 @@
 import {
   ChangeDetectorRef,
   Component,
+  DestroyRef,
   ElementRef,
   HostListener,
   OnInit,
+  OnDestroy,
   ViewChild,
   ViewEncapsulation,
   inject,
 } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { api, Session } from './auth/session';
+import { Subscriptions } from './channels/subscriptions';
+import { Brand } from './brand';
+import type { RatingSummary } from './community-rating';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -22,10 +30,14 @@ type Video = {
   publishedAt: string;
   durationSeconds: number;
   status: Status;
+  rating: number | null;
+  communityRating: RatingSummary;
   channelIds: string[];
   description?: string;
 };
 type Channel = {
+  drawEnabled: boolean;
+  subscribed: boolean;
   id: string;
   title: string;
   thumbnail: string;
@@ -35,12 +47,13 @@ type Channel = {
 type DashboardStats = {
   total: number;
   unwatched: number;
+  drawable: number;
   watched: number;
   ignored: number;
   draws: number;
 };
 type ReelSlot = { key: number; video: Video };
-type Page = 'dashboard' | 'channels' | 'draw' | 'videos' | 'history' | 'player';
+type Page = 'dashboard' | 'channels' | 'draw' | 'videos' | 'history' | 'player' | 'profile';
 type PlayableVideo = {
   id: string;
   title: string;
@@ -48,15 +61,19 @@ type PlayableVideo = {
   publishedAt?: string;
   durationSeconds?: number;
   status?: Status;
+  rating?: number | null;
+  communityRating?: RatingSummary;
 };
 type YouTubePlayerEvent = { data: number; target: YouTubePlayer };
 type YouTubePlayer = { destroy(): void };
 type YouTubeApi = {
+  PlayerState: { PLAYING: number };
   Player: new (
     element: HTMLElement,
     options: {
       events: {
         onReady: (event: YouTubePlayerEvent) => void;
+        onStateChange: (event: YouTubePlayerEvent) => void;
         onError: (event: YouTubePlayerEvent) => void;
       };
     },
@@ -71,26 +88,29 @@ declare global {
 }
 
 @Component({
-  selector: 'app-root',
+  selector: 'app-workspace',
   standalone: true,
-  imports: [RouterOutlet],
+  imports: [Brand, NgTemplateOutlet, RouterOutlet, Subscriptions],
   templateUrl: './app.html',
-  styleUrls: ['./app.scss', './player.scss'],
+  styleUrls: ['./player.scss', './responsive.scss'],
   encapsulation: ViewEncapsulation.None,
 })
-export class App implements OnInit {
+export class App implements OnInit, OnDestroy {
   readonly routerOutletData = this;
+  @ViewChild('menu') private menu?: ElementRef<HTMLDialogElement>;
 
   private readonly http = inject(HttpClient);
   private readonly cdr = inject(ChangeDetectorRef);
   private readonly sanitizer = inject(DomSanitizer);
   private readonly router = inject(Router);
-  private readonly base = 'http://localhost:3000/api';
+  private readonly base = api;
+  private readonly destroyRef = inject(DestroyRef);
+  readonly session = inject(Session);
 
   page: Page = 'dashboard';
   channels: Channel[] = [];
   videos: Video[] = [];
-  stats: DashboardStats = { total: 0, unwatched: 0, watched: 0, ignored: 0, draws: 0 };
+  stats: DashboardStats = { total: 0, drawable: 0, unwatched: 0, watched: 0, ignored: 0, draws: 0 };
   draws: any[] = [];
   result: Video | null = null;
   activeVideo: PlayableVideo | null = null;
@@ -124,12 +144,20 @@ export class App implements OnInit {
   carouselOffset = 0;
   carouselTransition = false;
   videosLoading = false;
+  moreVideos = false;
+  private videoRequest = 0;
   historyLoading = false;
   syncingChannels = new Set<string>();
   savingStatuses = new Set<string>();
+  readonly pendingRatings = new Map<string, number | null>();
 
   channelInput = '';
   selectedChannel = '';
+  drawChannel = '';
+  savingChannels = new Set<string>();
+  get drawChannels() {
+    return this.channels.filter((channel) => channel.drawEnabled);
+  }
   filterStatus = 'all';
   search = '';
   excludeShorts = false;
@@ -148,22 +176,34 @@ export class App implements OnInit {
   }
 
   ngOnInit(): void {
-    void this.loadAll();
-    document.body.classList.toggle('dark', this.dark);
     this.syncPageWithUrl(this.router.url);
+    void this.loadAll();
     this.router.events
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd))
       .subscribe((event) => this.syncPageWithUrl(event.urlAfterRedirects));
   }
 
+  ngOnDestroy(): void {
+    this.clearPlayerState();
+    if (this.carouselStartTimer !== null) window.clearTimeout(this.carouselStartTimer);
+    if (this.carouselTimer !== null) window.clearTimeout(this.carouselTimer);
+    void this.spinAudioContext?.close();
+  }
+
   private syncPageWithUrl(url: string): void {
+    this.closeMenu();
+    const previous = this.page;
     const path = url.split('?')[0];
     if (path.startsWith('/player/')) this.page = 'player';
     else if (path === '/channels') this.page = 'channels';
     else if (path === '/draw') this.page = 'draw';
     else if (path === '/videos') this.page = 'videos';
     else if (path === '/history') this.page = 'history';
+    else if (path === '/profile') this.page = 'profile';
     else this.page = 'dashboard';
+    if (previous !== 'videos' && this.page === 'videos' && !this.initialLoading)
+      void this.filtersChanged();
     this.updateView();
   }
 
@@ -179,7 +219,7 @@ export class App implements OnInit {
     try {
       await Promise.all([
         this.loadChannels(),
-        this.loadVideos(),
+        this.page === 'videos' ? this.loadVideos() : undefined,
         this.loadDraws(),
         this.loadStats(),
       ]);
@@ -192,13 +232,44 @@ export class App implements OnInit {
     }
   }
 
+  async subscriptionsChanged(finished: boolean) {
+    try {
+      await Promise.all([this.loadChannels(), this.loadStats()]);
+      if (finished && this.page === 'videos') await this.filtersChanged();
+    } catch {
+      this.error = 'Impossible d’actualiser la bibliothèque.';
+      this.updateView();
+    }
+  }
+
+  async toggleDraw(channel: Channel) {
+    if (this.savingChannels.has(channel.id)) return;
+    this.savingChannels.add(channel.id);
+    try {
+      await firstValueFrom(
+        this.http.patch(this.base + '/channels/' + channel.id, {
+          drawEnabled: !channel.drawEnabled,
+        }),
+      );
+      await Promise.all([this.loadChannels(), this.loadStats()]);
+    } catch {
+      this.error = 'Impossible de modifier la sélection de tirage.';
+    } finally {
+      this.savingChannels.delete(channel.id);
+      this.updateView();
+    }
+  }
+
   async loadChannels(): Promise<void> {
     this.channels = await firstValueFrom(this.http.get<Channel[]>(`${this.base}/channels`));
+    if (!this.drawChannels.some((c) => c.id === this.drawChannel)) this.drawChannel = '';
+    if (!this.channels.some((c) => c.id === this.selectedChannel)) this.selectedChannel = '';
     this.updateView();
   }
 
-  async loadVideos(): Promise<void> {
-    const p = new URLSearchParams();
+  async loadVideos(append = false): Promise<void> {
+    const current = ++this.videoRequest;
+    const p = new URLSearchParams({ offset: String(append ? this.videos.length : 0) });
     if (this.selectedChannel) p.set('channelId', this.selectedChannel);
     if (this.filterStatus !== 'all') p.set('status', this.filterStatus);
     if (this.excludeShorts) p.set('excludeShorts', 'true');
@@ -209,9 +280,15 @@ export class App implements OnInit {
     this.videosLoading = true;
     this.updateView();
     try {
-      this.videos = await firstValueFrom(this.http.get<Video[]>(`${this.base}/videos?${p}`));
+      const page = await firstValueFrom(this.http.get<Video[]>(`${this.base}/videos?${p}`));
+      if (current !== this.videoRequest) return;
+      this.moreVideos = page.length > 60;
+      const videos = page.slice(0, 60);
+      this.videos = append
+        ? [...new Map([...this.videos, ...videos].map((video) => [video.id, video])).values()]
+        : videos;
     } finally {
-      this.videosLoading = false;
+      if (current === this.videoRequest) this.videosLoading = false;
       this.updateView();
     }
   }
@@ -271,6 +348,8 @@ export class App implements OnInit {
     if (!confirm(`Supprimer la chaîne « ${channel.title} » ?`)) return;
     try {
       await firstValueFrom(this.http.delete(`${this.base}/channels/${channel.id}`));
+      if (this.selectedChannel === channel.id) this.selectedChannel = '';
+      this.selected.clear();
       await this.loadAll();
     } catch (e: any) {
       this.error = e.error?.error ?? 'Échec de la suppression de la chaîne.';
@@ -290,8 +369,8 @@ export class App implements OnInit {
     this.prepareSpinAudio();
     this.updateView();
     try {
-      const filters = new URLSearchParams({ status: 'unwatched' });
-      if (this.selectedChannel) filters.set('channelId', this.selectedChannel);
+      const filters = new URLSearchParams({ status: 'unwatched', drawOnly: 'true' });
+      if (this.drawChannel) filters.set('channelId', this.drawChannel);
       if (this.excludeShorts) filters.set('excludeShorts', 'true');
       if (this.minDuration != null) filters.set('minDuration', String(this.minDuration * 60));
       if (this.maxDuration != null) filters.set('maxDuration', String(this.maxDuration * 60));
@@ -304,7 +383,7 @@ export class App implements OnInit {
       }
       this.result = await firstValueFrom(
         this.http.post<Video>(`${this.base}/draw`, {
-          channelId: this.selectedChannel || undefined,
+          channelId: this.drawChannel || undefined,
           excludeShorts: this.excludeShorts,
           minDuration: (this.minDuration ?? 0) * 60,
           maxDuration: (this.maxDuration ?? 1440) * 60,
@@ -461,13 +540,48 @@ export class App implements OnInit {
     chime.stop(hitAt + 0.35);
   }
 
+  async setRating(video: PlayableVideo, rating: number | null): Promise<void> {
+    const { id } = video;
+    const saving = this.pendingRatings.has(id);
+    if (!saving && (video.rating ?? null) === rating) return;
+    this.pendingRatings.set(id, rating);
+    this.updateView();
+    // Keep rapid keyboard changes in order, sending only the latest pending value.
+    if (saving) return;
+    try {
+      do {
+        rating = this.pendingRatings.get(id) ?? null;
+        const saved = await firstValueFrom(
+          this.http.patch<Pick<Video, 'rating' | 'communityRating'>>(
+            `${this.base}/videos/${id}/rating`,
+            { rating },
+          ),
+        );
+        Object.assign(video, saved);
+        if (this.activeVideo?.id === id) Object.assign(this.activeVideo, saved);
+        if (this.result?.id === id) Object.assign(this.result, saved);
+        for (const item of this.videos) if (item.id === id) Object.assign(item, saved);
+        for (const draw of this.draws) if (draw.videoId === id) Object.assign(draw, saved);
+      } while (!this.destroyRef.destroyed && this.pendingRatings.get(id) !== rating);
+    } catch (e: any) {
+      this.error = e.error?.error ?? 'Impossible d’enregistrer la note.';
+    } finally {
+      this.pendingRatings.delete(id);
+      this.updateView();
+    }
+  }
+
   async setStatus(video: PlayableVideo, status: Status): Promise<void> {
+    if (this.savingStatuses.has(video.id)) return;
     this.savingStatuses.add(video.id);
     this.updateView();
     try {
       await firstValueFrom(this.http.patch(`${this.base}/videos/${video.id}/status`, { status }));
       video.status = status;
+      if (this.activeVideo?.id === video.id) this.activeVideo.status = status;
       if (this.result?.id === video.id) this.result.status = status;
+      for (const item of this.videos) if (item.id === video.id) item.status = status;
+      for (const draw of this.draws) if (draw.videoId === video.id) draw.status = status;
       await this.loadStats();
     } catch (e: any) {
       this.error = e.error?.error ?? 'Impossible de modifier le statut.';
@@ -517,9 +631,9 @@ export class App implements OnInit {
     }
   }
 
-  async filtersChanged(): Promise<void> {
+  async filtersChanged(append = false): Promise<void> {
     try {
-      await this.loadVideos();
+      await this.loadVideos(append);
     } catch (e: any) {
       this.error = e.error?.error ?? 'Impossible de charger les vidéos.';
       this.updateView();
@@ -527,9 +641,22 @@ export class App implements OnInit {
   }
 
   go(page: Exclude<Page, 'player'>): void {
+    this.closeMenu();
     if (this.page === 'player') this.clearPlayerState();
     void this.router.navigate(['/', page]);
-    if (page === 'videos') void this.filtersChanged();
+    if (window.scrollY > 0) window.scrollTo(0, 0);
+  }
+
+  private closeMenu(): void {
+    const dialog = this.menu?.nativeElement;
+    if (dialog?.open) dialog.close();
+  }
+
+  @HostListener('window:resize')
+  onResize(): void {
+    if (this.menu?.nativeElement.open && !window.matchMedia('(max-width: 920px)').matches) {
+      this.closeMenu();
+    }
   }
 
   toggleTheme(): void {
@@ -647,6 +774,7 @@ export class App implements OnInit {
       draw: 'Tirage au sort',
       videos: 'Toutes les vidéos',
       history: 'Historique',
+      profile: 'Mon profil',
       player: 'Lecture vidéo',
     };
     return labels[this.page];
@@ -659,6 +787,7 @@ export class App implements OnInit {
       draw: 'Tirage au sort',
       videos: 'Toutes les vidéos',
       history: 'Historique',
+      profile: 'Mon profil',
     };
     return labels[this.previousPage];
   }
@@ -710,16 +839,25 @@ export class App implements OnInit {
   }
 
   private attachYoutubePlayer(iframe: HTMLIFrameElement, videoId: string): void {
-    if (!window.YT?.Player || this.activeVideo?.id !== videoId) return;
+    const yt = window.YT;
+    if (!yt?.Player || this.activeVideo?.id !== videoId) return;
     this.youtubePlayer?.destroy();
-    this.youtubePlayer = new window.YT.Player(iframe, {
+    let playbackStarted = false;
+    this.youtubePlayer = new yt.Player(iframe, {
       events: {
         onReady: (event) => {
-          this.youtubePlayer = event.target;
-          if (this.activeVideo?.id === videoId) {
-            this.playerLoading = false;
-            this.updateView();
-          }
+          if (event.target !== this.youtubePlayer || this.activeVideo?.id !== videoId) return;
+          this.playerLoading = false;
+          this.updateView();
+        },
+        onStateChange: (event) => {
+          if (playbackStarted || event.data !== yt.PlayerState.PLAYING) return;
+          const video = this.activeVideo;
+          if (event.target !== this.youtubePlayer || this.page !== 'player' || video?.id !== videoId)
+            return;
+          // Resuming playback must respect a manual undo in this player.
+          playbackStarted = true;
+          if (video.status !== 'watched') void this.setStatus(video, 'watched');
         },
         onError: (event) => this.redirectToYouTube(videoId, this.youtubeErrorMessage(event.data)),
       },
@@ -750,6 +888,7 @@ export class App implements OnInit {
 
   @HostListener('document:keydown.escape')
   onEscape(): void {
+    if (this.menu?.nativeElement.open) return;
     if (this.activeVideo) this.closePlayer();
   }
 

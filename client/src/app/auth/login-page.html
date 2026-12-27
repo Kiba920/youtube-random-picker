@@ -1,0 +1,63 @@
+<main class="auth-page">
+  <div class="auth-card">
+    <section class="intro">
+      <div appBrand></div>
+      <svg class="art" viewBox="0 0 360 236" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="sky" x2="0.3" y2="1">
+            <stop stop-color="#8172df" />
+            <stop offset="1" stop-color="#ffab98" />
+          </linearGradient>
+          <clipPath id="frame"><rect x="75" y="56" width="210" height="126" rx="12" /></clipPath>
+        </defs>
+        <ellipse
+          cx="180"
+          cy="119"
+          rx="170"
+          ry="76"
+          stroke="#64718a"
+          stroke-dasharray="4 7"
+          transform="rotate(-24 180 119)"
+        />
+        <g transform="rotate(-13 180 119)">
+          <rect x="51" y="44" width="210" height="126" rx="14" fill="#435677" stroke="#6980a2" />
+        </g>
+        <g transform="rotate(13 180 119)">
+          <rect x="98" y="51" width="210" height="126" rx="14" fill="#6973b6" stroke="#a1abe9" />
+        </g>
+        <g transform="rotate(-4 180 119)">
+          <g clip-path="url(#frame)">
+            <rect x="75" y="56" width="210" height="126" fill="url(#sky)" />
+            <circle cx="223" cy="106" r="29" fill="#ffe1a3" />
+            <path d="M75 143L126 92L191 150L248 110L285 139V182H75Z" fill="#76569b" />
+            <path d="M75 116L124 147L163 129L206 152L285 105V182H75Z" fill="#423c72" />
+            <path d="M75 142L154 170L214 158L285 130V182H75Z" fill="#292948" />
+          </g>
+          <rect x="75" y="56" width="210" height="126" rx="12" stroke="#fff" stroke-width="3" />
+          <circle cx="180" cy="119" r="26" fill="#ff506c" />
+          <path
+            d="M174 109L190 119L174 129Z"
+            fill="white"
+            stroke="white"
+            stroke-linejoin="round"
+            stroke-width="3"
+          />
+        </g>
+        <path
+          d="M55 33Q55 50 38 50Q55 50 55 67Q55 50 72 50Q55 50 55 33M309 170Q309 184 295 184Q309 184 309 198Q309 184 323 184Q309 184 309 170"
+          fill="#ffcb82"
+        />
+        <circle cx="275" cy="34" r="4" fill="#ff6c83" />
+        <circle cx="65" cy="194" r="4" fill="#9d93ed" />
+      </svg>
+      <h2>Que regarder ce soir&nbsp;?</h2>
+      <p>Choisissez vos chaînes préférées et laissez le hasard choisir la prochaine vidéo.</p>
+    </section>
+    <div class="auth-body">
+      <h1>Bienvenue sur TubePick</h1>
+      <p>Connectez-vous avec Google pour retrouver vos chaînes et vos tirages.</p>
+      <app-google-button />
+      <small>Votre profil est créé automatiquement à la première connexion.</small>
+    </div>
+  </div>
+</main>

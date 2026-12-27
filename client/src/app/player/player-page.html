@@ -54,11 +54,77 @@
               }
             </p>
           }
+          @let selected = selectedRating;
+          @let score = previewRating ?? selected;
+          <div class="rating">
+            <div class="rating-heading">
+              <span id="rating-title">Ma note</span>
+              <div class="rating-value">
+                @if (score != null) {
+                  <app-rating-badge [score]="score" />
+                } @else {
+                  <strong>Non notée</strong>
+                }
+              </div>
+              @if (vm.pendingRatings.has(vm.activeVideo.id)) {
+                <span role="status">Enregistrement…</span>
+              } @else if (vm.activeVideo.rating != null) {
+                <button type="button" (click)="rate(null)">Effacer la note</button>
+              }
+            </div>
+            <div class="rating-scale">
+              <div
+                #stars
+                class="stars"
+                role="radiogroup"
+                aria-labelledby="rating-title"
+                (pointermove)="tooltipX = $event.clientX - stars.getBoundingClientRect().left"
+                (pointerleave)="previewRating = null"
+                (pointercancel)="previewRating = null"
+              >
+                @for (start of [0, 2, 4, 6, 8]; track start) {
+                  <div
+                    class="star"
+                    [class.full]="(score ?? 0) >= start + 2"
+                    [class.half]="score === start + 1"
+                  >
+                    @for (point of [1, 2]; track point) {
+                      @let value = start + point;
+                      <input
+                        type="radio"
+                        name="video-rating"
+                        [value]="value"
+                        [checked]="selected === value"
+                        [attr.aria-label]="value + ' sur 10, ' + ratingLabel(value)"
+                        (pointerenter)="previewRating = value"
+                        (change)="rate(value)"
+                      />
+                    }
+                  </div>
+                }
+                @if (previewRating != null) {
+                  <div class="rating-tooltip" role="tooltip" [style.--cursor-x]="tooltipX + 'px'">
+                    <span>{{ previewRating }}/10 · {{ ratingLabel(previewRating) }}</span>
+                  </div>
+                }
+              </div>
+              <div class="rating-labels">
+                <button type="button" [attr.aria-pressed]="selected === 0" (click)="rate(0)">
+                  0 · Flop
+                </button>
+                <button type="button" [attr.aria-pressed]="selected === 10" (click)="rate(10)">
+                  10 · Masterclass
+                </button>
+              </div>
+            </div>
+          </div>
+          <app-community-rating [summary]="vm.activeVideo.communityRating" />
           <div class="watch-actions">
             <button class="primary" (click)="vm.closePlayer()">
               ← Retour à {{ vm.previousPageLabel }}</button
             ><button
               class="subtle-btn status-action"
+              [disabled]="vm.savingStatuses.has(vm.activeVideo.id)"
               [class.undo-watched]="vm.activeVideo.status === 'watched'"
               [class.mark-as-watched]="vm.activeVideo.status !== 'watched'"
               (click)="vm.toggleWatched(vm.activeVideo)"

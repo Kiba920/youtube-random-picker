@@ -1,0 +1,9 @@
+<div class="google-target" #button [attr.inert]="busy() ? '' : null"></div>
+@if (busy()) {
+  <p role="status">Connexion en cours…</p>
+} @else if (error() || session.message()) {
+  <p class="account-error" role="alert">{{ error() || session.message() }}</p>
+  <a href="/login">Réessayer</a>
+} @else if (!ready()) {
+  <p role="status">Chargement de la connexion Google…</p>
+}

@@ -1,0 +1,185 @@
+.rating {
+  --gold: #f5aa18;
+  --empty: color-mix(in srgb, var(--ink) 15%, var(--surface));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  max-width: 480px;
+  margin-top: 18px;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  font-size: 12px;
+  container-type: inline-size;
+}
+
+app-community-rating {
+  margin: 8px 0 0 2px;
+}
+
+.rating-heading {
+  display: grid;
+  gap: 3px;
+  width: 146px;
+  font-weight: 650;
+}
+
+.rating-value {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  font-size: 14px;
+}
+
+.rating button,
+.rating-heading [role='status'] {
+  padding: 5px 0;
+  border: 0;
+  color: color-mix(in srgb, var(--ink) 60%, var(--muted));
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+}
+
+.rating button {
+  cursor: pointer;
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.rating-scale {
+  flex: 1;
+}
+
+.stars {
+  position: relative;
+  display: flex;
+}
+
+.rating-tooltip {
+  position: absolute;
+  inset: auto 0 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.rating-tooltip span {
+  position: absolute;
+  bottom: 6px;
+  min-width: 120px;
+  left: clamp(60px, var(--cursor-x), 100% - 60px);
+  transform: translateX(-50%);
+  padding: 6px 9px;
+  text-align: center;
+  border-radius: 7px;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px #10182720;
+}
+
+.rating-tooltip::after {
+  content: '';
+  position: absolute;
+  left: clamp(12px, var(--cursor-x), 100% - 12px);
+  bottom: 2px;
+  width: 9px;
+  height: 9px;
+  background: var(--ink);
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.star {
+  position: relative;
+  display: flex;
+  width: 20%;
+  height: 46px;
+  align-items: center;
+  justify-content: center;
+}
+
+.star::before {
+  content: '';
+  width: min(36px, 90%);
+  aspect-ratio: 1;
+  background: var(--empty);
+  clip-path: polygon(
+    50% 1%,
+    65% 32%,
+    99% 37%,
+    74% 61%,
+    80% 96%,
+    50% 79%,
+    20% 96%,
+    26% 61%,
+    1% 37%,
+    35% 32%
+  );
+}
+
+.star.full::before {
+  background: var(--gold);
+}
+
+.star.half::before {
+  background: linear-gradient(to right, var(--gold) 50%, var(--empty) 50%);
+}
+
+// Each half is a native radio option so arrow keys work across all five stars.
+.star input {
+  position: absolute;
+  left: 0;
+  width: 50%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.star input + input {
+  left: 50%;
+}
+
+.star:has(:focus-visible),
+.rating button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+  border-radius: 5px;
+}
+
+.rating-labels {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 650;
+}
+
+@container (max-width: 360px) {
+  .rating-tooltip {
+    bottom: calc(100% + 52px);
+  }
+
+  .rating-heading {
+    grid-template-columns: 1fr auto;
+    grid-template-rows: 24px auto;
+    align-items: center;
+    width: 100%;
+  }
+  .rating-value {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}
+
+@media (forced-colors: active) {
+  .star::before {
+    forced-color-adjust: none;
+    --gold: Highlight;
+    --empty: GrayText;
+  }
+}

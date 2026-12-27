@@ -1,0 +1,60 @@
+@if (session.user(); as user) {
+  <section class="heading-row">
+    <div>
+      <div class="eyebrow">MON COMPTE</div>
+      <h1>Mon profil</h1>
+    </div>
+    <button class="subtle-btn" [disabled]="busy()" (click)="submit('logout')">
+      Se déconnecter
+    </button>
+  </section>
+  <article class="panel identity">
+    <div class="avatar">{{ session.initials() }}</div>
+    <div>
+      <h2>{{ user.displayName }}</h2>
+      <p>Compte Google associé · {{ user.email }}</p>
+      <small>Compte créé le {{ user.createdAt | date: 'dd/MM/yyyy' }}</small>
+    </div>
+  </article>
+  @if (error()) {
+    <p class="account-error" role="alert">{{ error() }}</p>
+  }
+  <div class="profile-grid">
+    <form class="panel account-form" ngNativeValidate (ngSubmit)="submit('rename')">
+      <h2>Informations personnelles</h2>
+      <label
+        >Nom d’affichage
+        <input
+          name="displayName"
+          autocomplete="nickname"
+          required
+          maxlength="50"
+          [(ngModel)]="displayName"
+        />
+      </label>
+      <button
+        class="primary"
+        [disabled]="busy() || !displayName.trim() || displayName.trim() === user.displayName"
+      >
+        Enregistrer
+      </button>
+    </form>
+    <article class="panel activity">
+      <h2>Mon activité</h2>
+      <dl>
+        <div>
+          <dt>Chaînes suivies</dt>
+          <dd>{{ vm.channels.length }}</dd>
+        </div>
+        <div>
+          <dt>Vidéos visionnées</dt>
+          <dd>{{ vm.watched }}</dd>
+        </div>
+        <div>
+          <dt>Tirages effectués</dt>
+          <dd>{{ vm.stats.draws }}</dd>
+        </div>
+      </dl>
+    </article>
+  </div>
+}

@@ -1,6 +1,6 @@
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component } from '@angular/core';
-import { PageContext } from './page-context';
+import { PageContext } from '../page-context';
 
 @Component({
   selector: 'app-history-page',

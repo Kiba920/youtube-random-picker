@@ -1,0 +1,42 @@
+.channel-info a {
+  overflow-wrap: anywhere;
+}
+.channel-actions {
+  flex-wrap: wrap;
+}
+.draw-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 7px 4px;
+  span {
+    display: block;
+    border-radius: 20px;
+    padding: 3px;
+    width: 32px;
+    background: var(--muted);
+  }
+  span::before {
+    content: '';
+    display: block;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: white;
+  }
+  &[aria-checked='true'] span {
+    background: #148464;
+  }
+  &[aria-checked='true'] span::before {
+    transform: translateX(14px);
+  }
+  &:disabled {
+    opacity: 0.55;
+  }
+}

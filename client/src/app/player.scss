@@ -107,11 +107,23 @@
 }
 
 .video-date {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 26px;
   color: var(--muted);
   font-size: 10px;
 }
 
+.video-body app-community-rating {
+  margin-top: 6px;
+}
+
 .video-controls {
+  flex-wrap: wrap;
+  gap: 6px;
   margin-top: 12px;
   padding-top: 10px;
   border-top: 1px solid var(--line);
@@ -432,6 +444,7 @@
 
 .watch-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 9px;
   margin-top: 18px;
@@ -803,11 +816,6 @@
 }
 
 @media (max-width: 760px) {
-  .spin-overlay {
-    left: 58px;
-    padding: 14px;
-  }
-
   .spin-overlay .overlay-reel {
     height: 178px;
   }
@@ -866,35 +874,5 @@
 
   .reel-empty {
     height: 145px;
-  }
-
-  .player-fallback {
-    align-items: flex-start;
-    flex-wrap: wrap;
-    margin: 12px;
-  }
-
-  .player-fallback .primary {
-    margin-left: 47px;
-  }
-
-  .watch-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .watch-side {
-    display: none;
-  }
-
-  .watch-details {
-    padding: 17px;
-  }
-
-  .watch-details h1 {
-    font-size: 16px;
-  }
-
-  .watch-frame {
-    min-height: 190px;
   }
 }

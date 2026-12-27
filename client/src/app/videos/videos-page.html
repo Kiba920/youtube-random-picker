@@ -46,14 +46,20 @@
           (click)="vm.openPlayer(v)"
           [attr.aria-label]="'Lire ' + v.title"
         >
-          <img [src]="v.thumbnail" [alt]="v.title" /><span class="video-duration">{{
+          <img loading="lazy" [src]="v.thumbnail" [alt]="v.title" /><span class="video-duration">{{
             vm.duration(v.durationSeconds)
           }}</span
           ><span class="thumb-play" aria-hidden="true">▶</span>
         </button>
         <div class="video-body">
           <h3>{{ v.title }}</h3>
-          <div class="video-date">{{ v.publishedAt | date: 'd MMM yyyy' }}</div>
+          <div class="video-date">
+            {{ v.publishedAt | date: 'd MMM yyyy' }}
+            @if (v.rating != null) {
+              <app-rating-badge class="video-rating" title="Ma note" [score]="v.rating" />
+            }
+          </div>
+          <app-community-rating [summary]="v.communityRating" />
           <div class="video-controls">
             <span class="status-pill" [class]="'status-pill ' + v.status">{{
               v.status === 'watched' ? 'Visionnée' : v.status === 'ignored' ? 'Ignorée' : 'À voir'
@@ -78,4 +84,7 @@
       </div>
     }
   </div>
+  @if (vm.moreVideos) {
+    <button class="subtle-btn" (click)="vm.filtersChanged(true)">Afficher plus de vidéos</button>
+  }
 }

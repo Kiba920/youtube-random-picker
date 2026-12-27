@@ -15,9 +15,9 @@
     }
     <div class="draw-filters">
       <label
-        >Chaîne<select [(ngModel)]="vm.selectedChannel">
-          <option value="">Toutes les chaînes</option>
-          @for (c of vm.channels; track c.id) {
+        >Chaîne<select [(ngModel)]="vm.drawChannel">
+          <option value="">Toutes les chaînes activées</option>
+          @for (c of vm.drawChannels; track c.id) {
             <option [value]="c.id">{{ c.title }}</option>
           }
         </select></label
@@ -48,7 +48,7 @@
     </div>
     <button
       class="primary draw-button"
-      [disabled]="vm.drawBusy || vm.rouletteSpinning || !vm.unwatched"
+      [disabled]="vm.drawBusy || vm.rouletteSpinning || !vm.stats.drawable"
       (click)="vm.draw()"
     >
       @if (vm.drawBusy) {
@@ -58,7 +58,7 @@
       } @else {
         ✳ Tirer une vidéo au hasard
       }</button
-    ><small class="draw-available">{{ vm.unwatched | number }} vidéos disponibles</small>
+    ><small class="draw-available">{{ vm.stats.drawable | number }} vidéos disponibles</small>
   </article>
   <article class="panel result-panel">
     <div class="panel-heading">
@@ -87,6 +87,7 @@
           <button class="primary" (click)="vm.openPlayer(vm.result!)">▶ Lire ici</button
           ><button
             class="subtle-btn status-action"
+            [disabled]="vm.savingStatuses.has(vm.result.id)"
             [class.undo-watched]="vm.result.status === 'watched'"
             [class.mark-as-watched]="vm.result.status !== 'watched'"
             (click)="vm.toggleWatched(vm.result!)"

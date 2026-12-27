@@ -1,7 +1,7 @@
 <section class="heading-row">
   <div>
     <div class="eyebrow">VOTRE BIBLIOTHÈQUE VIDÉO</div>
-    <h1>Bonjour, prêt à regarder ? <span class="wave">✦</span></h1>
+    <h1>Bonjour {{ vm.session.user()?.displayName }} <span class="wave">✦</span></h1>
     <p class="muted">Un nouvel épisode vous attend peut-être.</p>
   </div>
   <button class="primary" (click)="vm.go('draw')"><span>✳</span> Lancer un tirage</button>
@@ -21,7 +21,7 @@
       <span class="stat-icon green">✓</span><span class="stat-tag">À DÉCOUVRIR</span>
     </div>
     <strong>{{ vm.unwatched | number }}</strong>
-    <div class="stat-caption">vidéos encore disponibles</div>
+    <div class="stat-caption">vidéos non visionnées</div>
   </article>
   <article class="stat-card">
     <div class="stat-top">
@@ -73,6 +73,8 @@
               publishedAt: d.publishedAt,
               durationSeconds: d.durationSeconds,
               status: d.status,
+              rating: d.rating,
+              communityRating: d.communityRating,
             })
           "
         >

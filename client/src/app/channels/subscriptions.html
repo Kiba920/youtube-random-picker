@@ -1,0 +1,96 @@
+@let sync = state();
+@let managing = page() === 'channels';
+@let running = !offline() && (sync?.phase === 'subscriptions' || sync?.phase === 'videos');
+@let offer =
+  page() === 'dashboard' &&
+  sync?.configured &&
+  !dismissed() &&
+  (!sync?.connected || sync?.phase === 'error');
+@if ((managing && (sync || offline())) || offer || running) {
+  <section class="panel subscriptions">
+    <div class="summary" role="status">
+      <h3>Abonnements YouTube</h3>
+      @if (error()) {
+        <p>{{ error() }}</p>
+      }
+      @if (offline()) {
+        <p>Impossible de vérifier la synchronisation YouTube.</p>
+      } @else if (sync) {
+        @if (!sync.configured) {
+          <p>
+            Pour activer l’import, configurez le client OAuth Google et la clé YouTube sur le
+            serveur.
+          </p>
+        } @else if (!sync.connected) {
+          <p>
+            Importez toutes les chaînes que vous suivez. TubePick utilise un accès en lecture seule
+            et actualise vos abonnements à chaque connexion.
+          </p>
+        } @else if (sync.phase === 'subscriptions') {
+          <p>Récupération de vos abonnements…</p>
+          <progress aria-label="Récupération des abonnements"></progress>
+        } @else if (sync.phase === 'videos') {
+          <p>
+            {{ sync.completed }} / {{ sync.total }} chaînes traitées · Vous pouvez déjà lancer un
+            tirage avec les vidéos disponibles.
+          </p>
+          <progress
+            [value]="sync.completed ?? 0"
+            [max]="sync.total || 1"
+            aria-label="Synchronisation des vidéos"
+          ></progress>
+        } @else if (sync.phase !== 'error') {
+          <p>
+            @if (sync.lastSync) {
+              Abonnements actualisés le {{ sync.lastSync | date: 'dd/MM/yyyy' }} à
+              {{ sync.lastSync | date: 'HH:mm' }}.
+            }
+            Choisissez les chaînes à inclure dans les tirages.
+          </p>
+        }
+        @if (
+          sync.importedVideos !== undefined && sync.phase !== 'subscriptions' && sync.connected
+        ) {
+          <p class="import-count">
+            <strong>{{ count.format(sync.importedVideos) }}</strong>
+            {{ sync.importedVideos > 1 ? 'vidéos ajoutées' : 'vidéo ajoutée' }} pendant cette
+            synchronisation
+          </p>
+        }
+        @if (sync.failed) {
+          <p>Chaînes indisponibles ou sans vidéos accessibles · {{ sync.failed }}</p>
+        }
+        @if (sync.message) {
+          <p>{{ sync.message }}</p>
+        }
+      }
+    </div>
+    @if (!running) {
+      <div class="actions">
+        @if (!sync || offline()) {
+          <button class="subtle-btn" [disabled]="busy()" (click)="action('retry')">
+            Réessayer
+          </button>
+        } @else {
+          @if (managing && (sync.connected || sync.imported)) {
+            <button class="text-btn" [disabled]="busy()" (click)="action('disconnect')">
+              Dissocier
+            </button>
+          }
+          @if (sync.configured && !sync.connected) {
+            @if (!managing) {
+              <button class="text-btn" (click)="dismissed.set(true)">Plus tard</button>
+            }
+            <button class="primary" [disabled]="busy()" (click)="action('connect')">
+              Importer mes abonnements
+            </button>
+          } @else if (sync.configured) {
+            <button class="subtle-btn" [disabled]="busy()" (click)="action('sync')">
+              Actualiser les abonnements
+            </button>
+          }
+        }
+      </div>
+    }
+  </section>
+}

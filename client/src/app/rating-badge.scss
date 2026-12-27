@@ -1,0 +1,187 @@
+:host {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32em;
+  padding: 0.4em 0.65em;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 0.7em;
+  color-scheme: light;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+:host(.video-rating) {
+  font-size: 11px;
+}
+
+:host-context(.dark) {
+  color-scheme: dark;
+}
+
+svg {
+  width: 1.1em;
+  height: 1.1em;
+}
+
+strong {
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+}
+
+:host([data-tier='Flop']) {
+  isolation: isolate;
+  overflow: hidden;
+  background: linear-gradient(120deg, #10204c, #183d78);
+  border-color: #3764a0;
+  color: #eef7ff;
+
+  svg {
+    color: #92dbff;
+  }
+
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+  }
+}
+
+:host([data-tier='Flop']:not(.rain)) {
+  &::before,
+  &::after {
+    inset: auto -24px -2px 0;
+    height: 7px;
+    background: radial-gradient(ellipse at 50% 100%, #43acff 65%, transparent 72%) 0 0 / 24px 100%;
+    opacity: 0.6;
+    animation: ripple 3.8s linear infinite;
+  }
+
+  &::after {
+    height: 5px;
+    background-position-x: 12px;
+    filter: brightness(1.6);
+    animation: ripple 2.7s linear infinite reverse;
+  }
+}
+
+:host(.rain) {
+  &::before,
+  &::after {
+    inset: -32px -12px 0;
+    background-image:
+      radial-gradient(ellipse 1px 5px at 5px 7px, #95dfff, transparent),
+      radial-gradient(ellipse 1px 4px at 14px 23px, #73c5ff, transparent),
+      radial-gradient(ellipse 1px 6px at 26px 13px, #bceaff, transparent),
+      radial-gradient(ellipse 1px 5px at 37px 26px, #85d1ff, transparent);
+    background-size: 42px 32px;
+    transform: skewX(-16deg);
+    animation: rainfall 0.75s linear infinite;
+  }
+
+  &::after {
+    background-position: 16px 9px;
+    opacity: 0.55;
+    animation-duration: 1.15s;
+  }
+}
+
+@keyframes rainfall {
+  to {
+    transform: skewX(-16deg) translateY(32px);
+  }
+}
+
+@keyframes ripple {
+  to {
+    transform: translateX(-24px);
+  }
+}
+
+:host([data-tier='Bof']) {
+  background: light-dark(#e2edff, #22395b);
+  color: light-dark(#264e9a, #b6d6ff);
+}
+
+:host([data-tier='Meh']) {
+  background: light-dark(#edf0f5, #343d4c);
+  color: light-dark(#485264, #dde2ed);
+}
+
+:host([data-tier='Bon']) {
+  background: light-dark(#d5f8ee, #163d39);
+  color: light-dark(#056654, #8df1d5);
+}
+
+:host([data-tier='Cool']) {
+  background: light-dark(#ccf9a8, #b2eb88);
+  color: #235412;
+}
+
+:host([data-tier='Masterclass']) {
+  background: linear-gradient(115deg, #f8bb32, #fff2a3 34%, #ffda60 65%, #efad20);
+  border-color: #dea01d;
+  color: #583200;
+  box-shadow:
+    inset 0 1px #fff9,
+    0 2px 9px #edac2433;
+
+  svg {
+    color: #995609;
+  }
+}
+
+// Offset the three glints so the badge never flashes as a whole.
+i {
+  position: absolute;
+  width: 12px;
+  height: 14px;
+  pointer-events: none;
+  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+  background: radial-gradient(#fffbe2 10%, #ffc12f 43%, #dc8900 80%);
+  animation: twinkle 2.7s ease-in-out infinite;
+
+  &:first-of-type {
+    top: -8px;
+    right: 3px;
+  }
+  &:nth-of-type(2) {
+    bottom: -5px;
+    left: -6px;
+    animation-delay: -0.9s;
+  }
+  &:last-of-type {
+    right: 16px;
+    bottom: -6px;
+    width: 9px;
+    height: 11px;
+    animation-delay: -1.8s;
+  }
+}
+
+@keyframes twinkle {
+  0%,
+  60%,
+  100% {
+    opacity: 0;
+    transform: scale(0.3) rotate(-25deg);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1.15) rotate(10deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  i,
+  :host(.rain)::before,
+  :host(.rain)::after,
+  :host([data-tier='Flop']:not(.rain))::before,
+  :host([data-tier='Flop']:not(.rain))::after {
+    animation: none;
+  }
+}

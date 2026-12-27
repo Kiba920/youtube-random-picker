@@ -1,0 +1,64 @@
+.account-form {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+  label {
+    display: block;
+    font-weight: 600;
+    font-size: 13px;
+  }
+  input:not([hidden]) {
+    display: block;
+    margin-top: 7px;
+    width: 100%;
+    min-width: 0;
+    height: 44px;
+    padding: 0 12px;
+    color: var(--ink);
+    background: var(--surface);
+    border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--line) 75%, var(--muted));
+    font-family: inherit;
+    font-weight: 400;
+    font-size: 14px;
+  }
+  input:focus {
+    outline: 3px solid #8673ec26;
+    border-color: #8876df;
+  }
+  small {
+    display: block;
+    font-size: 12px;
+    color: color-mix(in srgb, var(--ink) 35%, var(--muted));
+    margin-top: 6px;
+  }
+  .primary {
+    min-height: 43px;
+    font-size: 13px;
+    background: #d82c4c;
+    font-family: inherit;
+  }
+  .primary:hover {
+    background: #bd2140;
+  }
+}
+.account-error {
+  color: #c32443;
+  font-size: 13px;
+}
+.dark .account-error {
+  color: #ff91a2;
+}
+button.avatar {
+  border: none;
+  cursor: pointer;
+  height: 34px;
+  width: 34px;
+  font-size: 11px;
+}
+button.avatar:hover {
+  box-shadow: 0 0 0 3px #8e77e12e;
+}
+.heading-row h1 {
+  overflow-wrap: anywhere;
+}

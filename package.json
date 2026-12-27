@@ -1,14 +1,21 @@
 {
-  "name": "youtube-random-picker",
+  "name": "tubepick",
   "private": true,
   "version": "1.0.0",
-  "workspaces": ["server", "client"],
+  "workspaces": [
+    "server",
+    "client"
+  ],
   "scripts": {
     "dev": "concurrently -k -n api,web -c blue,green \"npm:dev:server\" \"npm:dev:client\"",
     "dev:server": "npm --workspace server run dev",
     "dev:client": "npm --workspace client start",
     "build": "npm --workspace server run build && npm --workspace client run build",
-    "test": "npm --workspace server test && npm --workspace client test -- --watch=false"
+    "test": "npm --workspace server test && npm --workspace client test -- --watch=false",
+    "db:migrate:sqlite": "npm --workspace server run db:migrate:sqlite",
+    "db:assign": "npm --workspace server run db:assign --"
   },
-  "devDependencies": { "concurrently": "^9.2.1" }
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
 }

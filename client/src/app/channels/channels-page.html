@@ -28,25 +28,45 @@
 <div class="channel-cards">
   @for (c of vm.channels; track c.id) {
     <article class="panel channel-card" [class.is-loading]="vm.syncingChannels.has(c.id)">
-      <img class="channel-avatar" [src]="c.thumbnail" [alt]="c.title" />
+      <img loading="lazy" class="channel-avatar" [src]="c.thumbnail" [alt]="c.title" />
       <div class="channel-info">
         <h3>{{ c.title }}</h3>
         <a [href]="'https://youtube.com/channel/' + c.id" target="_blank"
           >youtube.com/channel/{{ c.id }}</a
         >
         <div class="channel-meta">
-          <b>{{ c.video_count | number }}</b> vidéos <span>·</span> synchronisée
-          {{ c.synced_at ? (c.synced_at | date: 'd MMM yyyy, HH:mm') : 'jamais' }}
+          @if (c.subscribed) {
+            Abonnement YouTube ·
+          }
+          <b>{{ c.video_count | number }}</b> vidéos <span>·</span>
+          @if (c.synced_at) {
+            synchronisée le {{ c.synced_at | date: 'd MMM yyyy, HH:mm' }}
+          } @else {
+            {{ c.video_count ? 'import partiel' : 'en attente de synchronisation' }}
+          }
         </div>
       </div>
       <div class="channel-actions">
+        <button
+          class="draw-switch"
+          role="switch"
+          [attr.aria-checked]="c.drawEnabled"
+          [disabled]="vm.savingChannels.has(c.id)"
+          [attr.aria-label]="'Inclure ' + c.title + ' dans les tirages'"
+          (click)="vm.toggleDraw(c)"
+        >
+          <span aria-hidden="true"></span>Tirage
+        </button>
         <button class="subtle-btn" [disabled]="vm.syncingChannels.has(c.id)" (click)="vm.sync(c)">
           @if (vm.syncingChannels.has(c.id)) {
             <span class="spinner spinner-dark"></span> Synchronisation…
           } @else {
             ↻ Synchroniser
-          }</button
-        ><button class="icon-btn" (click)="vm.remove(c)" title="Supprimer">⋯</button>
+          }
+        </button>
+        @if (!c.subscribed) {
+          <button class="icon-btn" (click)="vm.remove(c)" title="Supprimer">⋯</button>
+        }
       </div>
     </article>
   } @empty {

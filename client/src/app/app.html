@@ -1,12 +1,14 @@
 <div class="shell">
-  <aside class="sidebar">
-    <a class="brand" (click)="go('dashboard')">
-      <span class="brand-mark">▶</span>
-      <span>random<span class="brand-light">picker</span><small>YOUTUBE COMPANION</small></span>
-    </a>
+  <ng-template #navigation>
+    <a
+      appBrand
+      href="/dashboard"
+      aria-label="TubePick — Vue d’ensemble"
+      (click)="$event.preventDefault(); go('dashboard')"
+    ></a>
 
     <div class="nav-label">ESPACE DE TRAVAIL</div>
-    <nav>
+    <nav aria-label="Navigation principale">
       <button [class.active]="page === 'dashboard'" (click)="go('dashboard')">
         <span>▦</span> Vue d’ensemble
       </button>
@@ -22,6 +24,22 @@
       <button [class.active]="page === 'history'" (click)="go('history')">
         <span>◷</span> Historique
       </button>
+      <button [class.active]="page === 'profile'" (click)="go('profile')" aria-label="Mon profil">
+        <span aria-hidden="true"
+          ><svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+          >
+            <circle cx="12" cy="7" r="4" />
+            <path d="M4 21a8 7 0 0 1 16 0" /></svg
+        ></span>
+        Mon profil
+      </button>
     </nav>
 
     <div class="sidebar-bottom">
@@ -29,20 +47,63 @@
         <i></i>
         <span>Application locale<small>Vos données restent privées</small></span>
       </div>
-      <div class="version">YOUTUBE RANDOM PICKER <span>v1.0</span></div>
+      <div class="version">TubePick <span>v1.0</span></div>
     </div>
+  </ng-template>
+  <aside class="sidebar">
+    <ng-container [ngTemplateOutlet]="navigation" />
   </aside>
+  <dialog
+    #menu
+    id="mobile-menu"
+    aria-label="Menu de navigation"
+    (click)="$event.target === menu && menu.close()"
+    (close)="menuButton.focus()"
+  >
+    <div class="sidebar">
+      <button class="menu-close" aria-label="Fermer le menu" (click)="menu.close()" autofocus>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M6 6l12 12M18 6 6 18" />
+        </svg>
+      </button>
+      @if (menu.open) {
+        <ng-container [ngTemplateOutlet]="navigation" />
+      }
+    </div>
+  </dialog>
 
   <main class="main-area">
     <header class="topbar">
+      <button
+        #menuButton
+        class="menu-toggle"
+        aria-label="Ouvrir le menu"
+        aria-controls="mobile-menu"
+        aria-haspopup="dialog"
+        [attr.aria-expanded]="menu.open"
+        (click)="menu.showModal()"
+      >
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M3 5h18M3 12h18M3 19h18" />
+        </svg>
+      </button>
       <div class="crumb">
-        BIBLIOTHÈQUE <span>/</span> <strong>{{ pageTitle }}</strong>
+        <span class="crumb-parent">BIBLIOTHÈQUE <span>/</span></span> <strong>{{ pageTitle }}</strong>
       </div>
       <div class="top-actions">
         <button class="icon-btn" (click)="toggleTheme()" aria-label="Changer de thème">
           {{ dark ? '☼' : '◐' }}
         </button>
-        <span class="avatar">RP</span>
+        <button
+          class="avatar"
+          aria-label="Ouvrir mon profil"
+          title="Mon profil"
+          (click)="go('profile')"
+        >
+          {{ session.initials() }}
+        </button>
       </div>
     </header>
 
@@ -56,7 +117,7 @@
     @if (error) {
       <div class="alert">
         <span>ⓘ {{ error }}</span
-        ><button (click)="error = ''">×</button>
+        ><button aria-label="Fermer le message" (click)="error = ''">×</button>
       </div>
     }
     @if (notice) {
@@ -71,6 +132,7 @@
           <small>Chargement des chaînes, vidéos et tirages…</small>
         </section>
       } @else {
+        <app-subscriptions [page]="page" (changed)="subscriptionsChanged($event)" />
         <router-outlet [routerOutletData]="routerOutletData"></router-outlet>
       }
     </div>
