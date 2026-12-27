@@ -1,5 +1,6 @@
 import { Component, ViewEncapsulation } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
+import { readDarkTheme } from './theme';
 
 @Component({
   selector: 'app-root',
@@ -10,6 +11,6 @@ import { RouterOutlet } from '@angular/router';
 })
 export class Root {
   constructor() {
-    document.body.classList.toggle('dark', localStorage.getItem('picker-dark') === 'true');
+    document.body.classList.toggle('dark', readDarkTheme());
   }
 }

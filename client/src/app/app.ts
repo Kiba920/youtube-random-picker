@@ -21,6 +21,7 @@ import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { filter } from 'rxjs/operators';
+import { darkThemeStorageKey, readDarkTheme } from './theme';
 
 type Status = 'unwatched' | 'watched' | 'ignored';
 type Video = {
@@ -130,7 +131,7 @@ export class App implements OnInit, OnDestroy {
   private spinAudioContext: AudioContext | null = null;
   error = '';
   notice = '';
-  dark = localStorage.getItem('picker-dark') === 'true';
+  dark = readDarkTheme();
 
   initialLoading = true;
   refreshing = false;
@@ -661,7 +662,7 @@ export class App implements OnInit, OnDestroy {
 
   toggleTheme(): void {
     this.dark = !this.dark;
-    localStorage.setItem('picker-dark', String(this.dark));
+    localStorage.setItem(darkThemeStorageKey, String(this.dark));
     document.body.classList.toggle('dark', this.dark);
     this.updateView();
   }
