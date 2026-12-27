@@ -15,6 +15,7 @@ type SyncState = {
   failed?: number;
   total?: number;
   message?: string;
+  diagnostic?: { operation: string; status: number; reason?: string };
   lastSync: string | null;
 };
 

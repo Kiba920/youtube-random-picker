@@ -300,6 +300,29 @@ describe('App', () => {
     fixture.destroy();
   });
 
+  it('shows the YouTube operation and error code when synchronization fails', async () => {
+    const fixture = await open('/channels', true);
+    const stats = { total: 0, drawable: 0, watched: 0, unwatched: 0, ignored: 0, draws: 0 };
+    http.expectOne(api + '/channels').flush([]);
+    http.expectOne(api + '/draws').flush([]);
+    http.expectOne(api + '/stats').flush(stats);
+    await expect.poll(() => fixture.nativeElement.querySelector('app-subscriptions')).toBeTruthy();
+    http.expectOne(api + '/youtube/status').flush({
+      configured: true,
+      connected: true,
+      phase: 'error',
+      importedVideos: 0,
+      message: 'YouTube a refusé la requête.',
+      diagnostic: { operation: 'playlistItems', status: 403, reason: 'forbidden' },
+    });
+    await expect.poll(() => fixture.nativeElement.textContent).toContain('playlistItems.list');
+    http.expectOne(api + '/channels').flush([]);
+    http.expectOne(api + '/stats').flush(stats);
+    expect(fixture.nativeElement.textContent).toContain('HTTP 403');
+    expect(fixture.nativeElement.textContent).toContain('forbidden');
+    expect(fixture.nativeElement.querySelector('.import-count')).toBeNull();
+  });
+
   it('keeps excluded subscriptions in the library and out of draws', async () => {
     const { fixture, app } = await fixtureWithLoadedData();
     await TestBed.inject(Router).navigateByUrl('/channels');

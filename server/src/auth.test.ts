@@ -389,7 +389,7 @@ test(
               return Response.json(
                 {
                   error: {
-                    errors: [{ reason: "forbidden" }],
+                    errors: [{ reason: "ipRefererBlocked" }],
                     details: [{ reason: "API_KEY_IP_ADDRESS_BLOCKED" }],
                   },
                 },
@@ -532,7 +532,13 @@ test(
         mode = "blockedServerIp";
         await pool.query("UPDATE channels SET synced_at=NULL WHERE id='one'");
         await api("/youtube/sync", a, {}, 202);
-        assert.match((await waitForJob("error")).message, /adresse IP de sortie/);
+        const blocked = await waitForJob("error");
+        assert.match(blocked.message, /adresse IP de sortie/);
+        assert.deepEqual(blocked.diagnostic, {
+          operation: "playlistItems",
+          status: 403,
+          reason: "API_KEY_IP_ADDRESS_BLOCKED",
+        });
         await pool.query("UPDATE channels SET synced_at=now() WHERE id='one'");
         mode = "empty";
         await signIn("alice", "alice@example.com", "Alice");

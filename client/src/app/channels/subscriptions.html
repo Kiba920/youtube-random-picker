@@ -49,7 +49,10 @@
           </p>
         }
         @if (
-          sync.importedVideos !== undefined && sync.phase !== 'subscriptions' && sync.connected
+          sync.importedVideos !== undefined &&
+          sync.phase !== 'subscriptions' &&
+          sync.connected &&
+          (sync.phase !== 'error' || sync.importedVideos > 0)
         ) {
           <p class="import-count">
             <strong>{{ count.format(sync.importedVideos) }}</strong>
@@ -62,6 +65,14 @@
         }
         @if (sync.message) {
           <p>{{ sync.message }}</p>
+        }
+        @if (sync.diagnostic; as diagnostic) {
+          <p>
+            <code>{{ diagnostic.operation }}.list · HTTP {{ diagnostic.status }}</code>
+            @if (diagnostic.reason) {
+              <code> · {{ diagnostic.reason }}</code>
+            }
+          </p>
         }
       }
     </div>

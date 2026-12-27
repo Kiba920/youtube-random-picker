@@ -26,6 +26,7 @@ type Progress = {
   importedVideos: number;
   failed: number;
   message: string;
+  diagnostic?: { operation: string; status: number; reason?: string };
 };
 const jobs = new Map<number, Progress>();
 const pageSchema = z.object({
@@ -212,7 +213,6 @@ function syncErrorMessage(error: unknown) {
     return "L’accès à YouTube a expiré. Autorisez à nouveau l’import.";
   if (error instanceof YouTubeApiError) {
     const { operation, status, reason } = error;
-    console.warn("Échec de la synchronisation YouTube", { operation, status, reason });
     if (reason === "quotaExceeded" || reason === "dailyLimitExceeded")
       return "Le quota YouTube Data API du projet est atteint. Réessayez après son renouvellement.";
     if (status === 429 || reason === "rateLimitExceeded" || reason === "userRateLimitExceeded")
@@ -221,6 +221,10 @@ function syncErrorMessage(error: unknown) {
       return "La clé YouTube Data API refuse l’adresse IP de sortie du serveur.";
     if (reason === "API_KEY_HTTP_REFERRER_BLOCKED")
       return "La restriction par référent HTTP de la clé YouTube Data API bloque les requêtes du serveur.";
+    if (reason === "ipRefererBlocked")
+      return "Les restrictions par adresse IP ou par référent HTTP de la clé YouTube Data API bloquent le serveur.";
+    if (reason === "API_KEY_SERVICE_BLOCKED")
+      return "Les restrictions de la clé API n’autorisent pas YouTube Data API.";
     if (reason === "SERVICE_DISABLED" || reason === "accessNotConfigured")
       return "YouTube Data API doit être activée dans le projet Google Cloud utilisé par TubePick.";
     if (status === 403)
@@ -251,6 +255,11 @@ export function startSync(userId: number) {
     .catch((error) => {
       job.phase = "error";
       job.message = syncErrorMessage(error);
+      if (error instanceof YouTubeApiError) {
+        const { operation, status, reason } = error;
+        job.diagnostic = { operation, status, reason };
+        console.warn("Échec de la synchronisation YouTube", job.diagnostic);
+      }
     })
     .finally(() => {
       setTimeout(() => {

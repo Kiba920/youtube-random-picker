@@ -138,7 +138,7 @@ export async function youtube<T>(
     const detailReason = data?.error?.details?.find((detail) => detail.reason)
       ?.reason;
     const reason =
-      apiReason && apiReason !== "forbidden"
+      apiReason && apiReason !== "forbidden" && apiReason !== "ipRefererBlocked"
         ? apiReason
         : (detailReason ?? apiReason);
     throw new YouTubeApiError(
