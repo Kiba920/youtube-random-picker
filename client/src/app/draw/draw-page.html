@@ -41,6 +41,9 @@
         <label class="check-label"
           ><input type="checkbox" [(ngModel)]="vm.excludeShorts" /> Exclure les Shorts (≤ 60
           s)</label
+        ><label class="check-label"
+          ><input type="checkbox" [(ngModel)]="vm.includeWatched" /> Inclure les vidéos déjà
+          vues</label
         ><label class="check-label sound-toggle"
           ><input type="checkbox" [(ngModel)]="vm.soundEnabled" /> Son mécanique</label
         >
@@ -48,7 +51,7 @@
     </div>
     <button
       class="primary draw-button"
-      [disabled]="vm.drawBusy || vm.rouletteSpinning || !vm.stats.drawable"
+      [disabled]="vm.drawBusy || vm.rouletteSpinning || !vm.drawableCount"
       (click)="vm.draw()"
     >
       @if (vm.drawBusy) {
@@ -58,7 +61,10 @@
       } @else {
         ✳ Tirer une vidéo au hasard
       }</button
-    ><small class="draw-available">{{ vm.stats.drawable | number }} vidéos disponibles</small>
+    ><small class="draw-available">
+      {{ vm.drawableCount | number }}
+      {{ vm.drawableCount <= 1 ? 'vidéo disponible' : 'vidéos disponibles' }}
+    </small>
   </article>
   <article class="panel result-panel">
     <div class="panel-heading">
@@ -93,7 +99,9 @@
             (click)="vm.toggleWatched(vm.result!)"
           >
             {{ vm.result.status === 'watched' ? '↶ Annuler « vue »' : '✓ Marquer vue' }}</button
-          ><button class="subtle-btn" (click)="vm.draw()">↻ Autre tirage</button>
+          ><button class="subtle-btn" [disabled]="!vm.drawableCount" (click)="vm.draw()">
+            ↻ Autre tirage
+          </button>
         </div>
       </div>
     } @else {

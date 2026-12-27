@@ -122,7 +122,8 @@ body:has(#mobile-menu[open], .spin-overlay) {
   }
 
   .content {
-    padding: 18px clamp(12px, 4vw, 26px) max(32px, env(safe-area-inset-bottom));
+    --content-padding-inline: clamp(12px, 4vw, 26px);
+    padding: 18px var(--content-padding-inline) max(32px, env(safe-area-inset-bottom));
   }
 
   .content :is(button, input, select, a):focus-visible {
@@ -348,7 +349,9 @@ body:has(#mobile-menu[open], .spin-overlay) {
   }
 
   .select-box input {
-    box-shadow: 0 0 0 4px white, 0 1px 9px 3px #0003;
+    box-shadow:
+      0 0 0 4px white,
+      0 1px 9px 3px #0003;
     border-radius: 2px;
   }
 
@@ -376,10 +379,6 @@ body:has(#mobile-menu[open], .spin-overlay) {
     font-size: 14px;
   }
 
-  .watch-frame {
-    min-height: 0;
-  }
-
   .watch-details {
     padding: 16px;
   }
@@ -391,17 +390,6 @@ body:has(#mobile-menu[open], .spin-overlay) {
   .watch-side p,
   .watch-status {
     font-size: 13px;
-  }
-
-  .player-fallback {
-    flex-wrap: wrap;
-    margin: 12px;
-  }
-
-  .player-fallback .primary {
-    width: 100%;
-    white-space: normal;
-    text-align: center;
   }
 }
 
@@ -504,8 +492,20 @@ body:has(#mobile-menu[open], .spin-overlay) {
     min-height: 0;
   }
 
+  .watch-main {
+    margin-inline: calc(-1 * var(--content-padding-inline));
+    border-inline: 0;
+    border-radius: 0;
+  }
+
   .watch-actions {
     display: grid;
+  }
+}
+
+@media (max-width: 920px) and (max-height: 480px) and (orientation: landscape) {
+  .watch-frame {
+    max-height: max(200px, calc(100svh - 140px));
   }
 }
 

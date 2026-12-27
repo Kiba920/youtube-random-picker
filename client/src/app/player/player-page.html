@@ -24,25 +24,8 @@
               allowfullscreen
             ></iframe>
           }
-          @if (vm.playerLoading) {
-            <div class="player-loading" role="status">
-              <span class="spinner spinner-large"></span><strong>Vérification de la lecture…</strong
-              ><small>Connexion au lecteur YouTube</small>
-            </div>
-          }
         </div>
-        @if (vm.playerErrorMessage) {
-          <div class="player-fallback" role="alert">
-            <div class="fallback-icon">↗</div>
-            <div>
-              <strong>Lecture intégrée indisponible</strong>
-              <p>{{ vm.playerErrorMessage }} Redirection vers YouTube…</p>
-            </div>
-            <a class="primary" [href]="vm.fallbackUrl">Ouvrir sur YouTube maintenant ↗</a>
-          </div>
-        }
         <div class="watch-details">
-          <div class="eyebrow">LECTURE INTÉGRÉE PAR YOUTUBE</div>
           <h1>{{ vm.activeVideo.title }}</h1>
           @if (vm.activeVideo.publishedAt || vm.activeVideo.durationSeconds) {
             <p class="watch-meta">
@@ -54,6 +37,12 @@
               }
             </p>
           }
+          <div class="player-support">
+            @if (vm.playerErrorMessage) {
+              <p role="alert">{{ vm.playerErrorMessage }}</p>
+            }
+            <a class="subtle-btn" [href]="vm.youtubeWatchUrl">Ouvrir sur YouTube ↗</a>
+          </div>
           @let selected = selectedRating;
           @let score = previewRating ?? selected;
           <div class="rating">

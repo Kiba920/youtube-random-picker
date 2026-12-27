@@ -14,7 +14,8 @@ import { DrawPage } from './draw/draw-page';
 describe('App', () => {
   let http: HttpTestingController;
   let originalYoutubeApi: Window['YT'];
-  let latestPlayerOptions: any;
+  let reportPlayerError: (data: number) => void;
+  let reportPlayerReady: (state: number) => void;
   let changePlayerState: (data: number) => void;
 
   beforeEach(async () => {
@@ -28,14 +29,20 @@ describe('App', () => {
     }).compileComponents();
     http = TestBed.inject(HttpTestingController);
     originalYoutubeApi = window.YT;
-    latestPlayerOptions = undefined;
     window.YT = {
       PlayerState: { PLAYING: 1 },
       Player: class {
+        private state = -1;
         constructor(_element: HTMLElement, options: any) {
-          latestPlayerOptions = options;
+          reportPlayerError = (data) => options.events.onError({ data, target: this });
+          reportPlayerReady = (state) => {
+            this.state = state;
+            options.events.onReady({ target: this });
+          };
           changePlayerState = (data) => options.events.onStateChange({ data, target: this });
-          queueMicrotask(() => options.events.onReady({ target: this }));
+        }
+        getPlayerState() {
+          return this.state;
         }
         destroy() {}
       },
@@ -392,7 +399,9 @@ describe('App', () => {
       },
     ]);
     await Promise.resolve();
-    http.expectOne({ method: 'POST', url: '/api/draw' }).flush({
+    const drawRequest = http.expectOne({ method: 'POST', url: '/api/draw' });
+    expect(drawRequest.request.body.includeWatched).toBe(false);
+    drawRequest.flush({
       id: 'video-1',
       title: 'A new video',
       thumbnail: '',
@@ -425,6 +434,55 @@ describe('App', () => {
     expect(fixture.nativeElement.textContent).toContain('A new video');
     expect(fixture.nativeElement.querySelector('.spin-overlay')).toBeNull();
     expect(fixture.nativeElement.querySelector('.spinner')).toBeNull();
+  });
+
+  it('can draw when the only eligible video is already watched', async () => {
+    const { fixture, app } = await fixtureWithLoadedData();
+    app.stats = { ...app.stats, drawable: 0, drawableIncludingWatched: 1 };
+    app.go('draw');
+    await fixture.whenStable();
+
+    const labels = Array.from(
+      fixture.nativeElement.querySelectorAll('label'),
+    ) as HTMLLabelElement[];
+    const option = labels
+      .find((label) => label.textContent?.includes('Inclure les vidéos déjà'))
+      ?.querySelector('input');
+    const button: HTMLButtonElement = fixture.nativeElement.querySelector('.draw-button');
+    expect(option?.checked).toBe(false);
+    expect(button.disabled).toBe(true);
+
+    option!.click();
+    await fixture.whenStable();
+    expect(button.disabled).toBe(false);
+    expect(fixture.nativeElement.querySelector('.draw-available').textContent.trim()).toBe(
+      '1 vidéo disponible',
+    );
+    button.click();
+    const candidates = http.expectOne(
+      (request) =>
+        request.url.startsWith('/api/videos') &&
+        new URLSearchParams(request.url.split('?')[1]).get('status') === 'unwatched-or-watched',
+    );
+    const watched = {
+      id: 'video-1',
+      title: 'Une vidéo déjà vue',
+      thumbnail: '',
+      publishedAt: '2026-01-01T00:00:00Z',
+      durationSeconds: 100,
+      status: 'watched',
+      channelIds: [],
+    };
+    candidates.flush([watched]);
+    await Promise.resolve();
+    const request = http.expectOne({ method: 'POST', url: '/api/draw' });
+    expect(request.request.body.includeWatched).toBe(true);
+    request.flush(watched);
+    await Promise.resolve();
+    http.expectOne('/api/draws').flush([]);
+    http.expectOne('/api/stats').flush(app.stats);
+    await fixture.whenStable();
+    expect(app.result?.status).toBe('watched');
   });
 
   it('opens the dedicated player page and returns to the previous page', async () => {
@@ -664,6 +722,20 @@ describe('App', () => {
     http.expectNone(api + '/videos/abcdefghijk/status');
   });
 
+  it('marks a video watched when the API connects after playback has started', async () => {
+    const { fixture, app } = await fixtureWithLoadedData();
+    await app.openPlayer({ id: 'abcdefghijk', title: 'Test', status: 'unwatched' });
+    await fixture.whenStable();
+    reportPlayerReady(1);
+    const request = http.expectOne({ method: 'PATCH', url: api + '/videos/abcdefghijk/status' });
+    expect(request.request.body).toEqual({ status: 'watched' });
+    request.flush({ ok: true });
+    await Promise.resolve();
+    http.expectOne(api + '/stats').flush(app.stats);
+    await fixture.whenStable();
+    expect(app.activeVideo?.status).toBe('watched');
+  });
+
   it('lets the user undo the watched status', async () => {
     const { fixture, app } = await fixtureWithLoadedData();
     await app.openPlayer({ id: 'abcdefghijk', title: 'Already watched', status: 'watched' });
@@ -688,17 +760,40 @@ describe('App', () => {
     expect(fixture.nativeElement.textContent).toContain('Marquer comme vue');
   });
 
-  it('redirects to YouTube when the embedded player reports a restriction', async () => {
+  it('offers a YouTube link when the embedded player reports a restriction', async () => {
     const { fixture, app } = await fixtureWithLoadedData();
     await app.openPlayer({ id: 'abcdefghijk', title: 'Blocked embed' });
     await fixture.whenStable();
 
-    latestPlayerOptions.events.onError({ data: 101, target: { destroy() {} } });
+    reportPlayerError(101);
     await fixture.whenStable();
-    expect(app.playerErrorMessage).toContain('interdit');
-    expect(app.fallbackUrl).toBe('https://www.youtube.com/watch?v=abcdefghijk');
+    expect(
+      fixture.nativeElement.querySelector('.player-support [role="alert"]').textContent,
+    ).toContain('interdit');
+    expect(fixture.nativeElement.querySelector('.player-support a').href).toBe(
+      'https://www.youtube.com/watch?v=abcdefghijk',
+    );
 
     app.closePlayer();
+  });
+
+  it('renders the iframe and the YouTube link before the YouTube API responds', async () => {
+    const { fixture, app } = await fixtureWithLoadedData();
+    window.YT = undefined;
+    const previousCallback = window.onYouTubeIframeAPIReady;
+    try {
+      await app.openPlayer({ id: 'abcdefghijk', title: 'Embedded video' });
+      await fixture.whenStable();
+      expect(fixture.nativeElement.querySelector('.watch-frame iframe')).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('.player-support a').href).toBe(
+        'https://www.youtube.com/watch?v=abcdefghijk',
+      );
+    } finally {
+      const script = document.querySelector('script[src="https://www.youtube.com/iframe_api"]');
+      script?.dispatchEvent(new Event('error'));
+      script?.remove();
+      window.onYouTubeIframeAPIReady = previousCallback;
+    }
   });
 
   it('keeps dashboard counters global while catalog filters change', async () => {

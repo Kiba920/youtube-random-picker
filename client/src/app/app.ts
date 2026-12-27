@@ -49,6 +49,7 @@ type DashboardStats = {
   total: number;
   unwatched: number;
   drawable: number;
+  drawableIncludingWatched: number;
   watched: number;
   ignored: number;
   draws: number;
@@ -66,14 +67,14 @@ type PlayableVideo = {
   communityRating?: RatingSummary;
 };
 type YouTubePlayerEvent = { data: number; target: YouTubePlayer };
-type YouTubePlayer = { destroy(): void };
+type YouTubePlayer = { destroy(): void; getPlayerState(): number };
 type YouTubeApi = {
   PlayerState: { PLAYING: number };
   Player: new (
     element: HTMLElement,
     options: {
       events: {
-        onReady: (event: YouTubePlayerEvent) => void;
+        onReady: (event: { target: YouTubePlayer }) => void;
         onStateChange: (event: YouTubePlayerEvent) => void;
         onError: (event: YouTubePlayerEvent) => void;
       };
@@ -111,19 +112,24 @@ export class App implements OnInit, OnDestroy {
   page: Page = 'dashboard';
   channels: Channel[] = [];
   videos: Video[] = [];
-  stats: DashboardStats = { total: 0, drawable: 0, unwatched: 0, watched: 0, ignored: 0, draws: 0 };
+  stats: DashboardStats = {
+    total: 0,
+    drawable: 0,
+    drawableIncludingWatched: 0,
+    unwatched: 0,
+    watched: 0,
+    ignored: 0,
+    draws: 0,
+  };
   draws: any[] = [];
   result: Video | null = null;
   activeVideo: PlayableVideo | null = null;
   playerUrl: SafeResourceUrl | null = null;
-  playerLoading = false;
   playerErrorMessage = '';
-  fallbackUrl = '';
   previousPage: Exclude<Page, 'player'> = 'dashboard';
   private previousScrollY = 0;
   private youtubePlayer: YouTubePlayer | null = null;
   private youtubeApiPromise: Promise<YouTubeApi> | null = null;
-  private fallbackRedirectTimer: number | null = null;
   private carouselTimer: number | null = null;
   private carouselStartTimer: number | null = null;
   private reelViewport: HTMLElement | null = null;
@@ -155,9 +161,13 @@ export class App implements OnInit, OnDestroy {
   channelInput = '';
   selectedChannel = '';
   drawChannel = '';
+  includeWatched = false;
   savingChannels = new Set<string>();
   get drawChannels() {
     return this.channels.filter((channel) => channel.drawEnabled);
+  }
+  get drawableCount(): number {
+    return this.includeWatched ? this.stats.drawableIncludingWatched : this.stats.drawable;
   }
   filterStatus = 'all';
   search = '';
@@ -370,11 +380,21 @@ export class App implements OnInit, OnDestroy {
     this.prepareSpinAudio();
     this.updateView();
     try {
-      const filters = new URLSearchParams({ status: 'unwatched', drawOnly: 'true' });
-      if (this.drawChannel) filters.set('channelId', this.drawChannel);
-      if (this.excludeShorts) filters.set('excludeShorts', 'true');
-      if (this.minDuration != null) filters.set('minDuration', String(this.minDuration * 60));
-      if (this.maxDuration != null) filters.set('maxDuration', String(this.maxDuration * 60));
+      const options = {
+        channelId: this.drawChannel || undefined,
+        includeWatched: this.includeWatched,
+        excludeShorts: this.excludeShorts,
+        minDuration: (this.minDuration ?? 0) * 60,
+        maxDuration: (this.maxDuration ?? 1440) * 60,
+      };
+      const filters = new URLSearchParams({
+        status: options.includeWatched ? 'unwatched-or-watched' : 'unwatched',
+        drawOnly: 'true',
+        minDuration: String(options.minDuration),
+        maxDuration: String(options.maxDuration),
+      });
+      if (options.channelId) filters.set('channelId', options.channelId);
+      if (options.excludeShorts) filters.set('excludeShorts', 'true');
       const candidates = await firstValueFrom(
         this.http.get<Video[]>(`${this.base}/videos?${filters}`),
       );
@@ -382,14 +402,7 @@ export class App implements OnInit, OnDestroy {
         this.error = 'Aucune vidéo disponible avec ces filtres.';
         return;
       }
-      this.result = await firstValueFrom(
-        this.http.post<Video>(`${this.base}/draw`, {
-          channelId: this.drawChannel || undefined,
-          excludeShorts: this.excludeShorts,
-          minDuration: (this.minDuration ?? 0) * 60,
-          maxDuration: (this.maxDuration ?? 1440) * 60,
-        }),
-      );
+      this.result = await firstValueFrom(this.http.post<Video>(`${this.base}/draw`, options));
       this.startCarousel(candidates, this.result);
       this.updateView();
       await Promise.all([this.loadDraws(), this.loadStats()]);
@@ -695,53 +708,45 @@ export class App implements OnInit, OnDestroy {
       ? (fromPage as Exclude<Page, 'player'>)
       : 'dashboard';
     if (this.activeVideo?.id === videoId) {
-      if (!this.playerUrl && !this.playerLoading) {
-        await this.preparePlayer(this.activeVideo);
+      if (!this.playerUrl) {
+        this.preparePlayer(this.activeVideo);
       }
       return;
     }
-    this.youtubePlayer?.destroy();
-    this.youtubePlayer = null;
-    this.playerUrl = null;
-    this.playerLoading = true;
-    this.updateView();
+    this.clearPlayerState();
     try {
       const video = await firstValueFrom(this.http.get<Video>(`${this.base}/videos/${videoId}`));
       this.activeVideo = video;
-      await this.preparePlayer(video);
+      this.preparePlayer(video);
     } catch (e: any) {
-      this.playerLoading = false;
       this.error = e.error?.error ?? 'Impossible de charger cette vidéo.';
       this.updateView();
     }
   }
 
-  private async preparePlayer(video: PlayableVideo): Promise<void> {
-    this.playerUrl = null;
-    this.playerLoading = true;
+  private preparePlayer(video: PlayableVideo): void {
     this.playerErrorMessage = '';
-    this.fallbackUrl = '';
     this.page = 'player';
+    const url = new URL(`https://www.youtube-nocookie.com/embed/${video.id}`);
+    url.searchParams.set('autoplay', '1');
+    url.searchParams.set('playsinline', '1');
+    url.searchParams.set('enablejsapi', '1');
+    url.searchParams.set('origin', window.location.origin);
+    this.playerUrl = this.sanitizer.bypassSecurityTrustResourceUrl(url.toString());
     this.updateView();
     if (window.scrollY > 0) window.scrollTo(0, 0);
-    try {
-      await this.loadYouTubeIframeApi();
-      if (this.activeVideo?.id !== video.id) return;
-      const url = new URL(`https://www.youtube-nocookie.com/embed/${video.id}`);
-      url.searchParams.set('autoplay', '1');
-      url.searchParams.set('playsinline', '1');
-      url.searchParams.set('enablejsapi', '1');
-      url.searchParams.set('origin', window.location.origin);
-      this.playerUrl = this.sanitizer.bypassSecurityTrustResourceUrl(url.toString());
-      this.updateView();
-    } catch {
-      this.redirectToYouTube(video.id, 'Le lecteur YouTube intégré ne répond pas.');
-    }
   }
 
-  attachPlayerFrame(iframe: HTMLIFrameElement): void {
-    if (this.activeVideo && window.YT?.Player) {
-      this.attachYoutubePlayer(iframe, this.activeVideo.id);
+  async attachPlayerFrame(iframe: HTMLIFrameElement): Promise<void> {
+    const video = this.activeVideo;
+    if (!video) return;
+    try {
+      const yt = await this.loadYouTubeIframeApi();
+      if (this.activeVideo === video && this.page === 'player' && iframe.isConnected) {
+        this.attachYoutubePlayer(yt, iframe, video.id);
+      }
+    } catch {
+      // The embedded player has its own controls even when the API fails to load.
     }
   }
 
@@ -756,16 +761,16 @@ export class App implements OnInit, OnDestroy {
   private clearPlayerState(): void {
     this.youtubePlayer?.destroy();
     this.youtubePlayer = null;
-    if (this.fallbackRedirectTimer !== null) {
-      window.clearTimeout(this.fallbackRedirectTimer);
-      this.fallbackRedirectTimer = null;
-    }
     this.activeVideo = null;
     this.playerUrl = null;
-    this.playerLoading = false;
     this.playerErrorMessage = '';
-    this.fallbackUrl = '';
     this.updateView();
+  }
+
+  get youtubeWatchUrl(): string {
+    return this.activeVideo
+      ? `https://www.youtube.com/watch?v=${encodeURIComponent(this.activeVideo.id)}`
+      : '';
   }
 
   get pageTitle(): string {
@@ -839,28 +844,35 @@ export class App implements OnInit, OnDestroy {
     return this.youtubeApiPromise;
   }
 
-  private attachYoutubePlayer(iframe: HTMLIFrameElement, videoId: string): void {
-    const yt = window.YT;
-    if (!yt?.Player || this.activeVideo?.id !== videoId) return;
+  private attachYoutubePlayer(yt: YouTubeApi, iframe: HTMLIFrameElement, videoId: string): void {
     this.youtubePlayer?.destroy();
     let playbackStarted = false;
+    const markPlaybackStarted = (player: YouTubePlayer, state: number) => {
+      const video = this.activeVideo;
+      if (
+        playbackStarted ||
+        state !== yt.PlayerState.PLAYING ||
+        player !== this.youtubePlayer ||
+        this.page !== 'player' ||
+        video?.id !== videoId
+      )
+        return;
+      // Resuming playback must respect a manual undo in this player.
+      playbackStarted = true;
+      if (video.status !== 'watched') void this.setStatus(video, 'watched');
+    };
     this.youtubePlayer = new yt.Player(iframe, {
       events: {
-        onReady: (event) => {
+        // Playback can start before the API connects to the iframe.
+        onReady: ({ target }) => {
+          if (target === this.youtubePlayer) markPlaybackStarted(target, target.getPlayerState());
+        },
+        onStateChange: ({ target, data }) => markPlaybackStarted(target, data),
+        onError: (event) => {
           if (event.target !== this.youtubePlayer || this.activeVideo?.id !== videoId) return;
-          this.playerLoading = false;
+          this.playerErrorMessage = this.youtubeErrorMessage(event.data);
           this.updateView();
         },
-        onStateChange: (event) => {
-          if (playbackStarted || event.data !== yt.PlayerState.PLAYING) return;
-          const video = this.activeVideo;
-          if (event.target !== this.youtubePlayer || this.page !== 'player' || video?.id !== videoId)
-            return;
-          // Resuming playback must respect a manual undo in this player.
-          playbackStarted = true;
-          if (video.status !== 'watched') void this.setStatus(video, 'watched');
-        },
-        onError: (event) => this.redirectToYouTube(videoId, this.youtubeErrorMessage(event.data)),
       },
     });
   }
@@ -872,19 +884,6 @@ export class App implements OnInit, OnDestroy {
     if (code === 153) return 'YouTube ne peut pas vérifier l’origine de la lecture intégrée.';
     if (code === 5) return 'Cette vidéo ne peut pas être lue dans le lecteur intégré.';
     return 'YouTube a refusé la lecture intégrée de cette vidéo.';
-  }
-
-  private redirectToYouTube(videoId: string, reason: string): void {
-    if (this.activeVideo?.id !== videoId) return;
-    this.playerLoading = false;
-    this.playerErrorMessage = reason;
-    this.fallbackUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
-    this.updateView();
-    if (this.fallbackRedirectTimer !== null) window.clearTimeout(this.fallbackRedirectTimer);
-    this.fallbackRedirectTimer = window.setTimeout(() => {
-      if (this.activeVideo?.id === videoId && this.fallbackUrl)
-        window.location.assign(this.fallbackUrl);
-    }, 1400);
   }
 
   @HostListener('document:keydown.escape')

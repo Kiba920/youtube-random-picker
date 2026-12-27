@@ -41,16 +41,6 @@ const videoColumns = `
   ${communityRating("v.id")}
 `;
 
-type VideoFilters = {
-  channelId?: string;
-  drawOnly: boolean;
-  status: "unwatched" | "watched" | "ignored" | "all";
-  minDuration: number;
-  maxDuration: number;
-  excludeShorts: boolean;
-  q: string;
-};
-
 const querySchema = z.object({
   channelId: z.string().optional(),
   offset: z.coerce.number().int().nonnegative().optional(),
@@ -58,11 +48,17 @@ const querySchema = z.object({
     .union([z.literal("true"), z.boolean()])
     .optional()
     .transform(Boolean),
-  status: z.enum(["unwatched", "watched", "ignored", "all"]).default("all"),
+  status: z
+    .enum(["unwatched", "watched", "ignored", "unwatched-or-watched", "all"])
+    .default("all"),
   minDuration: z.coerce.number().min(0).default(0),
   maxDuration: z.coerce.number().min(0).default(86400),
   excludeShorts: z.coerce.boolean().default(false),
   q: z.string().default(""),
+});
+type VideoFilters = z.infer<typeof querySchema>;
+const drawSchema = querySchema.extend({
+  includeWatched: z.boolean().default(false),
 });
 const statusSchema = z.object({
   status: z.enum(["unwatched", "watched", "ignored"]),
@@ -119,6 +115,7 @@ app.get("/api/stats", async (_req, res, next) => {
         total: string;
         unwatched: string;
         drawable: string;
+        drawableIncludingWatched: string;
         watched: string;
         ignored: string;
       }>(
@@ -126,6 +123,7 @@ app.get("/api/stats", async (_req, res, next) => {
         SELECT COUNT(*)::text AS total,
           COUNT(*) FILTER (WHERE status = 'unwatched')::text AS unwatched,
           COUNT(*) FILTER (WHERE status = 'unwatched' AND draw_ids IS NOT NULL)::text AS drawable,
+          COUNT(*) FILTER (WHERE status IN ('unwatched', 'watched') AND draw_ids IS NOT NULL)::text AS "drawableIncludingWatched",
           COUNT(*) FILTER (WHERE status = 'watched')::text AS watched,
           COUNT(*) FILTER (WHERE status = 'ignored')::text AS ignored
         FROM (${libraryVideos}) v
@@ -142,6 +140,7 @@ app.get("/api/stats", async (_req, res, next) => {
       total: Number(stats.total),
       unwatched: Number(stats.unwatched),
       drawable: Number(stats.drawable),
+      drawableIncludingWatched: Number(stats.drawableIncludingWatched),
       watched: Number(stats.watched),
       ignored: Number(stats.ignored),
       draws: Number(drawCount.rows[0].total),
@@ -247,11 +246,7 @@ const playableVideos = `${libraryVideos} OR EXISTS (
 )`;
 const videoSelection = `SELECT ${videoColumns}, v."channelIds" FROM (${libraryVideos}) v`;
 
-function buildVideoFilters(
-  userId: number,
-  filters: VideoFilters,
-  initialStatus?: string,
-) {
+function buildVideoFilters(userId: number, filters: VideoFilters) {
   const where: string[] = [];
   const values: unknown[] = [userId];
   const add = (condition: (placeholder: string) => string, value: unknown) => {
@@ -259,7 +254,7 @@ function buildVideoFilters(
     where.push(condition(`$${values.length}`));
   };
 
-  const drawing = initialStatus || filters.drawOnly;
+  const drawing = filters.drawOnly;
   if (drawing) where.push("v.draw_ids IS NOT NULL");
   if (filters.channelId) {
     add(
@@ -268,8 +263,8 @@ function buildVideoFilters(
       filters.channelId,
     );
   }
-  if (initialStatus) {
-    add((placeholder) => `v.status = ${placeholder}`, initialStatus);
+  if (filters.status === "unwatched-or-watched") {
+    where.push("v.status IN ('unwatched', 'watched')");
   } else if (filters.status !== "all") {
     add((placeholder) => `v.status = ${placeholder}`, filters.status);
   }
@@ -406,12 +401,12 @@ app.post("/api/videos/reset", async (_req, res, next) => {
 
 app.post("/api/draw", async (req, res, next) => {
   try {
-    const filters = querySchema.parse(req.body ?? {});
-    const { where, values } = buildVideoFilters(
-      res.locals.user.id,
-      filters,
-      "unwatched",
-    );
+    const filters = drawSchema.parse(req.body ?? {});
+    const { where, values } = buildVideoFilters(res.locals.user.id, {
+      ...filters,
+      drawOnly: true,
+      status: filters.includeWatched ? "unwatched-or-watched" : "unwatched",
+    });
     const selection = `${videoSelection}
       WHERE ${where.join(" AND ")} ORDER BY random() LIMIT 1`;
     const recentWhere = [

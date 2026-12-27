@@ -299,10 +299,38 @@ test(
       async () => {
         await api("/channels/two", b, { drawEnabled: false }, 404, "PATCH");
         await api("/channels/two", a, { drawEnabled: false }, 204, "PATCH");
-        assert.equal((await api("/stats", a)).data.drawable, 0);
+        const stats = (await api("/stats", a)).data;
+        assert.equal(stats.drawable, 0);
+        assert.equal(stats.drawableIncludingWatched, 1);
         assert.equal((await api("/videos", a)).data.length, 2);
         assert.equal((await api("/videos?offset=1", a)).data.length, 1);
         await api("/draw", a, {}, 404);
+        await api("/draw", a, { includeWatched: false }, 404);
+        const candidates = await api(
+          "/videos?drawOnly=true&status=unwatched-or-watched",
+          a,
+        );
+        assert.deepEqual(candidates.data.map(({ id }: { id: string }) => id), [
+          "shared",
+        ]);
+        const watched = (await api("/draw", a, { includeWatched: true })).data;
+        assert.equal(watched.id, "shared");
+        assert.equal(watched.status, "watched");
+        await api("/draw", a, { channelId: "two", includeWatched: true }, 404);
+        await api(
+          "/videos/shared/status",
+          a,
+          { status: "ignored" },
+          200,
+          "PATCH",
+        );
+        assert.equal((await api("/stats", a)).data.drawableIncludingWatched, 0);
+        assert.equal(
+          (await api("/videos?drawOnly=true&status=unwatched-or-watched", a))
+            .data.length,
+          0,
+        );
+        await api("/draw", a, { includeWatched: true }, 404);
         await api(
           "/videos/shared/status",
           a,

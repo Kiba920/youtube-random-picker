@@ -42,7 +42,7 @@ export class PlayerPage extends PageContext {
 
   @ViewChild('youtubePlayerFrame')
   set youtubePlayerFrame(ref: ElementRef<HTMLIFrameElement> | undefined) {
-    if (ref) this.vm.attachPlayerFrame(ref.nativeElement);
+    if (ref) void this.vm.attachPlayerFrame(ref.nativeElement);
   }
 
   constructor() {
