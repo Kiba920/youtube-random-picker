@@ -71,11 +71,11 @@ describe('App', () => {
 
   async function fixtureWithLoadedData() {
     const fixture = await open('/dashboard', true);
-    http.expectOne('http://localhost:3000/api/channels').flush([]);
+    http.expectOne('/api/channels').flush([]);
 
-    http.expectOne('http://localhost:3000/api/draws').flush([]);
+    http.expectOne('/api/draws').flush([]);
     http
-      .expectOne('http://localhost:3000/api/stats')
+      .expectOne('/api/stats')
       .flush({ total: 3, unwatched: 2, watched: 1, ignored: 0, draws: 4 });
     await expect.poll(() => fixture.nativeElement.querySelector('.initial-loader')).toBeNull();
     http
@@ -227,9 +227,9 @@ describe('App', () => {
     app.channelInput = 'https://youtube.com/@example';
     const adding = app.addChannel();
 
-    http.expectOne({ method: 'POST', url: 'http://localhost:3000/api/channels' }).flush({});
+    http.expectOne({ method: 'POST', url: '/api/channels' }).flush({});
     await Promise.resolve();
-    http.expectOne('http://localhost:3000/api/channels').flush([
+    http.expectOne('/api/channels').flush([
       {
         id: 'UCexample',
         title: 'Example Channel',
@@ -239,9 +239,9 @@ describe('App', () => {
       },
     ]);
 
-    http.expectOne('http://localhost:3000/api/draws').flush([]);
+    http.expectOne('/api/draws').flush([]);
     http
-      .expectOne('http://localhost:3000/api/stats')
+      .expectOne('/api/stats')
       .flush({ total: 1, unwatched: 1, watched: 0, ignored: 0, draws: 0 });
     await adding;
     await fixture.whenStable();
@@ -333,8 +333,7 @@ describe('App', () => {
     const drawing = app.draw();
     const candidates = http.expectOne(
       (request) =>
-        request.url.startsWith('http://localhost:3000/api/videos') &&
-        request.url.includes('status=unwatched'),
+        request.url.startsWith('/api/videos') && request.url.includes('status=unwatched'),
     );
     expect(candidates.request.url).toContain('drawOnly=true');
     candidates.flush([
@@ -349,7 +348,7 @@ describe('App', () => {
       },
     ]);
     await Promise.resolve();
-    http.expectOne({ method: 'POST', url: 'http://localhost:3000/api/draw' }).flush({
+    http.expectOne({ method: 'POST', url: '/api/draw' }).flush({
       id: 'video-1',
       title: 'A new video',
       thumbnail: '',
@@ -359,9 +358,9 @@ describe('App', () => {
       channelIds: [],
     });
     await Promise.resolve();
-    http.expectOne('http://localhost:3000/api/draws').flush([]);
+    http.expectOne('/api/draws').flush([]);
     http
-      .expectOne('http://localhost:3000/api/stats')
+      .expectOne('/api/stats')
       .flush({ total: 1, unwatched: 1, watched: 0, ignored: 0, draws: 1 });
     await drawing;
     await fixture.whenStable();
@@ -407,7 +406,7 @@ describe('App', () => {
     const { fixture, app } = await fixtureWithLoadedData();
 
     await TestBed.inject(Router).navigateByUrl('/player/abcdefghijk?from=videos');
-    const videoRequest = http.expectOne('http://localhost:3000/api/videos/abcdefghijk');
+    const videoRequest = http.expectOne('/api/videos/abcdefghijk');
     videoRequest.flush({
       id: 'abcdefghijk',
       title: 'Reloaded video',
@@ -631,13 +630,13 @@ describe('App', () => {
 
     const update = http.expectOne({
       method: 'PATCH',
-      url: 'http://localhost:3000/api/videos/abcdefghijk/status',
+      url: '/api/videos/abcdefghijk/status',
     });
     expect(update.request.body).toEqual({ status: 'unwatched' });
     update.flush({ ok: true });
     await Promise.resolve();
     http
-      .expectOne('http://localhost:3000/api/stats')
+      .expectOne('/api/stats')
       .flush({ total: 1, unwatched: 1, watched: 0, ignored: 0, draws: 0 });
     await fixture.whenStable();
 
@@ -663,9 +662,7 @@ describe('App', () => {
     app.selectedChannel = 'channel-filtered';
     app.filterStatus = 'watched';
     const filtering = app.filtersChanged();
-    const request = http.expectOne((request) =>
-      request.url.startsWith('http://localhost:3000/api/videos'),
-    );
+    const request = http.expectOne((request) => request.url.startsWith('/api/videos'));
     expect(request.request.url).toContain('channelId=channel-filtered');
     expect(request.request.url).toContain('status=watched');
     request.flush([

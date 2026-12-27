@@ -1,5 +1,7 @@
-import "dotenv/config";
-import { pathToFileURL } from "node:url";
+import { access } from "node:fs/promises";
+import { extname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { apiOrigin, appOrigin, clientOrigin, host, port } from "./config.js";
 import { auth } from "./auth.js";
 import cors from "cors";
 import express from "express";
@@ -17,7 +19,10 @@ import {
 import { subscriptions, youtubeCallback } from "./subscriptions.js";
 
 export const app = express();
-const port = Number(process.env.PORT ?? 3000);
+const clientDirectory = fileURLToPath(
+  new URL("../../client/dist/client/browser/", import.meta.url),
+);
+const clientIndex = join(clientDirectory, "index.html");
 const communityRating = (videoId: "v.id" | "$1") => `(
   SELECT json_build_object('average', round(avg(r.rating), 1), 'count', count(*))
   FROM user_video_status r
@@ -66,7 +71,6 @@ const ratingSchema = z.object({
   rating: z.number().int().min(0).max(10).nullable(),
 });
 
-const clientOrigin = "http://localhost:4200";
 app.use(cors({ origin: clientOrigin, credentials: true }));
 app.use("/api", (req, res, next) => {
   res.set("Cache-Control", "no-store");
@@ -471,6 +475,17 @@ app.get("/api/draws", async (_req, res, next) => {
   }
 });
 
+if (appOrigin) {
+  app.use("/api", (_req, res) => {
+    res.status(404).json({ error: "Route API inconnue." });
+  });
+  app.use(express.static(clientDirectory, { redirect: false }));
+  app.get("/{*route}", (req, res, next) => {
+    if (extname(req.path) || !req.accepts("html")) return next();
+    res.sendFile(clientIndex);
+  });
+}
+
 app.use(
   (
     error: unknown,
@@ -495,10 +510,9 @@ app.use(
 );
 
 async function start() {
+  if (appOrigin) await access(clientIndex);
   await initializeDatabase();
-  app.listen(port, "localhost", () =>
-    console.log(`API TubePick — http://localhost:${port}/api`),
-  );
+  app.listen(port, host, () => console.log(`API TubePick — ${apiOrigin}/api`));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)

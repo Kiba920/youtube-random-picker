@@ -7,13 +7,14 @@ import {
 } from "node:crypto";
 import { CodeChallengeMethod, OAuth2Client } from "google-auth-library";
 import type { Request, Response } from "express";
+import { apiOrigin, secureCookies } from "./config.js";
 import { pool } from "./database.js";
 
 const scope = "https://www.googleapis.com/auth/youtube.readonly";
 const cookie = {
   path: "/api/youtube/callback",
   httpOnly: true,
-  secure: process.env.NODE_ENV === "production",
+  secure: secureCookies,
   sameSite: "lax",
 } as const;
 
@@ -29,7 +30,7 @@ function oauth() {
   return new OAuth2Client(
     process.env.GOOGLE_CLIENT_ID,
     process.env.GOOGLE_CLIENT_SECRET,
-    "http://localhost:" + (process.env.PORT ?? 3000) + cookie.path,
+    apiOrigin + cookie.path,
   );
 }
 

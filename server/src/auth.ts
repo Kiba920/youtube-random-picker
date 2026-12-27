@@ -6,6 +6,7 @@ import {
   type RequestHandler,
 } from "express";
 import { z } from "zod";
+import { secureCookies } from "./config.js";
 import { pool } from "./database.js";
 import { startSync } from "./subscriptions.js";
 import { finishGoogle, googleConfig, verifyGoogle } from "./google.js";
@@ -16,7 +17,7 @@ const lifetime = 7 * 24 * 60 * 60 * 1000;
 const cookieOptions = {
   httpOnly: true,
   sameSite: "strict",
-  secure: process.env.NODE_ENV === "production",
+  secure: secureCookies,
   path: "/api",
 } as const;
 const displayName = z.string().trim().min(1).max(50);

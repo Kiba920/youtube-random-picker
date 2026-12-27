@@ -3,7 +3,7 @@ import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core'
 import { CanActivateFn, Router } from '@angular/router';
 import { firstValueFrom, tap } from 'rxjs';
 
-export const api = 'http://localhost:3000/api';
+export const api = '/api';
 
 interface Profile {
   id: number;

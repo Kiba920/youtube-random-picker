@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: tubepick-beta
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /
+    envVars:
+      - key: PORT
+        value: "3000"
+      - key: APP_ORIGIN
+        fromService:
+          name: tubepick-beta
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: DATABASE_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: YOUTUBE_API_KEY
+        sync: false

@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { Request, Response } from "express";
 import { OAuth2Client } from "google-auth-library";
 import { z } from "zod";
+import { secureCookies } from "./config.js";
 
 const client = new OAuth2Client();
 const cookieName = "picker_google";
@@ -9,7 +10,7 @@ const options = {
   path: "/api",
   httpOnly: true,
   sameSite: "strict",
-  secure: process.env.NODE_ENV === "production",
+  secure: secureCookies,
 } as const;
 
 function clientId() {

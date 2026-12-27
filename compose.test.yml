@@ -1,0 +1,40 @@
+name: tubepick-test
+
+services:
+  app:
+    build: .
+    env_file:
+      - path: ./server/.env
+        required: false
+    environment:
+      APP_ORIGIN: http://localhost:${TUBEPICK_TEST_PORT:-8080}
+      HOST: 0.0.0.0
+      PORT: 3000
+      DATABASE_URL: postgres://picker:picker_test@postgres:5432/youtube_picker_test
+    ports:
+      - "127.0.0.1:${TUBEPICK_TEST_PORT:-8080}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(res => { if (!res.ok) process.exitCode = 1 }).catch(() => { process.exitCode = 1 })"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: youtube_picker_test
+      POSTGRES_USER: picker
+      POSTGRES_PASSWORD: picker_test
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "picker", "-d", "youtube_picker_test"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres_data:

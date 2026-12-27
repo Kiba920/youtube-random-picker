@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
+import { clientOrigin } from "./config.js";
 import { pool } from "./database.js";
 import {
   type ChannelInfo,
@@ -243,7 +244,7 @@ export async function youtubeCallback(req: Request, res: Response) {
   }
   res.set("Referrer-Policy", "no-referrer");
   res.redirect(
-    "http://localhost:4200/channels?youtube=" +
+    clientOrigin + "/channels?youtube=" +
       (typeof result === "number" ? "connected" : result),
   );
 }

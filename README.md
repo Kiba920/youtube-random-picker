@@ -47,7 +47,37 @@ npm run dev
 
 La configuration locale par défaut de Compose est `picker` / `picker_local_dev`, sur `localhost:5432`. Elle est destinée au développement local. Pour une instance PostgreSQL existante, remplacer `DATABASE_URL` dans `server/.env`.
 
-Angular est servi sur `http://localhost:4200`, l'API sur `http://localhost:3000/api`.
+Angular est servi sur `http://localhost:4200` et relaie les appels `/api` vers Express sur `http://localhost:3000`.
+
+## Tester le déploiement avec Docker
+
+Depuis la racine du dépôt, cette commande démarre l'interface, l'API et une base PostgreSQL réservée aux essais.
+
+```bash
+docker compose -f compose.test.yml up --build --wait
+```
+
+Ouvrir [TubePick](http://localhost:8080). Express sert le build Angular, y compris les accès directs comme `/channels`, et l'API sous la même adresse. [Vérifier l'API et PostgreSQL](http://localhost:8080/api/health). La base de test est conservée dans son propre volume Docker.
+
+Pour tester la connexion avec les variables de `server/.env`, ajouter `http://localhost:8080` aux origines JavaScript autorisées du client Google. Pour tester aussi l'import, ajouter `http://localhost:8080/api/youtube/callback` aux URI de redirection autorisées. La clé YouTube et le secret OAuth restent côté serveur. Si l'instance de développement tourne en parallèle sur `localhost`, utiliser un profil de navigateur distinct pour éviter de partager le cookie de session.
+
+La commande suivante arrête l'environnement tout en conservant sa base.
+
+```bash
+docker compose -f compose.test.yml down
+```
+
+Pour héberger la même application en ligne, compiler avec `npm run build`, puis démarrer avec `npm --workspace server start`. Définir `APP_ORIGIN` avec l'origine HTTPS publique, `HOST=0.0.0.0` si l'hébergeur expose le port du processus, ainsi que `DATABASE_URL` et les identifiants Google et YouTube requis. Autoriser cette origine et son URI `/api/youtube/callback` dans Google Cloud si l'import est activé.
+
+## Déployer la bêta sur Render
+
+Le [Blueprint](render.yaml) crée un seul service web Docker gratuit à Francfort. Express sert Angular et `/api` sous la même adresse HTTPS. Render fournit cette adresse via `APP_ORIGIN`. Son contrôle de santé vérifie la page d'accueil, ce qui permet à PostgreSQL sur Neon de se mettre en veille entre les requêtes des utilisateurs. `/api/health` permet de vérifier la connexion à la base à la demande.
+
+1. Utiliser le projet Neon dédié à la bêta. Si le CLI Neon a relié le dépôt, l'URL de connexion `DATABASE_URL` se trouve dans `.env.local`, un fichier local ignoré par Git. Elle est aussi disponible via **Connect** dans la console Neon. [Connexion à Neon](https://neon.com/docs/connect/connect-from-any-app)
+2. Envoyer sur GitHub la branche qui contient le `Dockerfile` et `render.yaml`. Dans [Render](https://dashboard.render.com/), choisir **New → Blueprint**, connecter le dépôt et sélectionner cette branche. Garder `render.yaml` comme chemin du Blueprint. [Déployer un Blueprint](https://render.com/docs/infrastructure-as-code#setup)
+3. Renseigner `DATABASE_URL` avec l'URL Neon, `GOOGLE_CLIENT_ID` avec l'identifiant du client Web Google et `YOUTUBE_API_KEY` avec la clé YouTube Data API. Dans le récapitulatif, vérifier qu'un seul service web **Free** est prévu, puis lancer le déploiement. Pour activer l'import des abonnements, ajouter `GOOGLE_CLIENT_SECRET` dans **Environment** du service.
+4. Quand le service est **Live**, copier son URL `https://…onrender.com`. L'ajouter aux **Origines JavaScript autorisées** du [client Web Google](https://console.cloud.google.com/auth/clients). Pour l'import, ajouter aussi l'URL complète `https://…onrender.com/api/youtube/callback` aux **URI de redirection autorisés** et inscrire les testeurs dans **Audience** si le projet Google est en mode test externe.
+5. Ouvrir `/api/health` sur le domaine Render pour vérifier que `ok` vaut `true`, puis ouvrir `/login` et tester la connexion Google. Ajouter une chaîne, tirer une vidéo et vérifier qu'une note est encore visible après rechargement. Le service gratuit se met en veille après 15 minutes sans trafic et peut prendre environ une minute à redémarrer. [Limites de l'offre gratuite](https://render.com/docs/free)
 
 ## Comptes et profils
 
