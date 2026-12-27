@@ -3,9 +3,8 @@ import "dotenv/config";
 export const port = Number(process.env.PORT ?? 3000);
 export const host = process.env.HOST ?? "127.0.0.1";
 
-const publicUrl = process.env.APP_ORIGIN
-  ? new URL(process.env.APP_ORIGIN)
-  : undefined;
+const origin = process.env.APP_ORIGIN || process.env.RENDER_EXTERNAL_URL;
+const publicUrl = origin ? new URL(origin) : undefined;
 
 if (publicUrl) {
   const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(

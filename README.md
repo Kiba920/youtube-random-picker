@@ -73,6 +73,8 @@ Pour héberger la même application en ligne, compiler avec `npm run build`, pui
 
 Le [Blueprint](render.yaml) crée un seul service web Docker gratuit à Francfort. Express sert Angular et `/api` sous la même adresse HTTPS. Render fournit cette adresse via `APP_ORIGIN`. Son contrôle de santé vérifie la page d'accueil, ce qui permet à PostgreSQL sur Neon de se mettre en veille entre les requêtes des utilisateurs. `/api/health` permet de vérifier la connexion à la base à la demande.
 
+Un service web Docker créé directement dans Render utilise aussi son URL publique, fournie par `RENDER_EXTERNAL_URL`. Pour utiliser un domaine personnalisé, définir `APP_ORIGIN` avec son origine HTTPS.
+
 1. Utiliser le projet Neon dédié à la bêta. Si le CLI Neon a relié le dépôt, l'URL de connexion `DATABASE_URL` se trouve dans `.env.local`, un fichier local ignoré par Git. Elle est aussi disponible via **Connect** dans la console Neon. [Connexion à Neon](https://neon.com/docs/connect/connect-from-any-app)
 2. Envoyer sur GitHub la branche qui contient le `Dockerfile` et `render.yaml`. Dans [Render](https://dashboard.render.com/), choisir **New → Blueprint**, connecter le dépôt et sélectionner cette branche. Garder `render.yaml` comme chemin du Blueprint. [Déployer un Blueprint](https://render.com/docs/infrastructure-as-code#setup)
 3. Renseigner `DATABASE_URL` avec l'URL Neon, `GOOGLE_CLIENT_ID` avec l'identifiant du client Web Google et `YOUTUBE_API_KEY` avec la clé YouTube Data API. Dans le récapitulatif, vérifier qu'un seul service web **Free** est prévu, puis lancer le déploiement. Pour activer l'import des abonnements, ajouter `GOOGLE_CLIENT_SECRET` dans **Environment** du service.
