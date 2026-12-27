@@ -3,7 +3,7 @@ import { DatePipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { api } from '../auth/session';
+import { api, Session } from '../auth/session';
 
 type SyncState = {
   configured: boolean;
@@ -27,6 +27,7 @@ type SyncState = {
 export class Subscriptions {
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
+  private readonly session = inject(Session);
   private readonly destroy = inject(DestroyRef);
   private timer?: number;
   readonly page = input.required<string>();
@@ -98,10 +99,7 @@ export class Subscriptions {
     this.error.set('');
     try {
       if (kind === 'connect') {
-        const { url } = await firstValueFrom(
-          this.http.post<{ url: string }>(api + '/youtube/connect', {}),
-        );
-        window.location.assign(url);
+        await this.session.authorizeYouTube();
         return;
       }
       if (kind === 'disconnect')

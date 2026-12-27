@@ -106,7 +106,7 @@ Le serveur vérifie le jeton Google et utilise son identifiant stable `sub`. Une
 2. Dans [Clients](https://console.cloud.google.com/auth/clients), ouvrez le client Web de TubePick. Ajoutez `http://localhost:3000/api/youtube/callback` dans **URI de redirection autorisés** et enregistrez. Conservez les origines JavaScript de la connexion Google.
 3. En mode test externe, ajoutez chaque compte dans [Audience](https://console.cloud.google.com/auth/audience) → **Utilisateurs tests**. [Google limite alors les jetons de renouvellement à sept jours](https://developers.google.com/identity/protocols/oauth2#expiration) pour cet accès. Prévoyez la [validation des champs sensibles](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification) avant une diffusion publique.
 4. Copiez le secret de ce client dans `GOOGLE_CLIENT_SECRET` dans `server/.env` et redémarrez l’API. Gardez cette valeur sur le serveur. TubePick chiffre le jeton de renouvellement en base avec une clé dérivée de ce secret. Après rotation du secret, chaque utilisateur doit autoriser à nouveau l’import.
-5. Connectez-vous puis cliquez sur **Importer mes abonnements** dans la vue d’ensemble ou dans [Chaînes](http://localhost:4200/channels). Choisissez le même compte Google et autorisez la lecture. **Plus tard** permet de continuer avec les ajouts manuels.
+5. Connectez-vous avec Google. TubePick ouvre automatiquement l’écran d’autorisation YouTube pour lancer le premier import. Utilisez le même compte Google et autorisez la lecture. Si vous refusez, vous pouvez continuer avec les ajouts manuels et relancer l’autorisation avec **Importer mes abonnements** dans [Chaînes](http://localhost:4200/channels).
 
 TubePick importe les chaînes accessibles via [subscriptions.list](https://developers.google.com/youtube/data/reference/rest/v3/subscriptions/list), par pages de 50, dans la limite de 1 000 résultats accessibles. Le serveur traite jusqu’à cinq chaînes en parallèle. Il commence par les vidéos publiques les plus récentes de chaque chaîne et passe à la suivante après chaque lot de 50 vidéos au maximum.
 
@@ -114,7 +114,7 @@ Chaque lot enregistré peut participer au tirage immédiatement. Le compteur se 
 
 À chaque connexion Google ou clic sur **Actualiser les abonnements**, TubePick vérifie les changements. Les ajouts manuels, préférences et historiques sont conservés. Une chaîne absente d’une liste complète sort de la bibliothèque si elle provenait uniquement de l’import. Les chaînes actualisées depuis moins d’une heure réutilisent leurs vidéos en cache. En cas de redémarrage du serveur ou de quota atteint, relancez l’actualisation quand l’API est disponible.
 
-**Dissocier** supprime le jeton local et retire les abonnements importés de la bibliothèque active. Pour révoquer également l’autorisation côté Google, ouvrez [les connexions de votre compte Google](https://myaccount.google.com/connections).
+**Dissocier** supprime le jeton local, retire les abonnements importés de la bibliothèque active et désactive la demande automatique d’autorisation aux prochaines connexions. Pour révoquer également l’autorisation côté Google, ouvrez [les connexions de votre compte Google](https://myaccount.google.com/connections).
 
 ### Récupérer la bibliothèque antérieure aux comptes
 

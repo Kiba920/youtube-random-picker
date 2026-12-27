@@ -58,6 +58,7 @@ const schema = `
     CONSTRAINT users_google_identity CHECK (id = 0 OR
       (email IS NOT NULL AND google_sub IS NOT NULL))
   );
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS youtube_auto_connect BOOLEAN NOT NULL DEFAULT true;
   CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE CHECK (user_id > 0),

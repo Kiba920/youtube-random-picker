@@ -24,6 +24,17 @@ export type ChannelInfo = {
   contentDetails: { relatedPlaylists: { uploads: string } };
 };
 
+export class YouTubeApiError extends Error {
+  constructor(
+    readonly operation: string,
+    readonly status: number,
+    readonly reason: string | undefined,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 export async function saveChannels(channels: ChannelInfo[]) {
   const rows = channels.map(({ id, snippet, contentDetails }) => ({
     id,
@@ -94,9 +105,10 @@ export function syncChannel(
 export async function youtube<T>(
   path: string,
   params: Record<string, string>,
+  accessToken?: string,
 ): Promise<YouTubeResponse<T>> {
   const key = process.env.YOUTUBE_API_KEY;
-  if (!key) {
+  if (!accessToken && !key) {
     throw Object.assign(
       new Error(
         "Configurez YOUTUBE_API_KEY dans server/.env pour accéder à YouTube.",
@@ -108,25 +120,38 @@ export async function youtube<T>(
   }
 
   const url = new URL(`https://www.googleapis.com/youtube/v3/${path}`);
-  for (const [name, value] of Object.entries({ ...params, key })) {
-    url.searchParams.set(name, value);
-  }
-
-  const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
-  const data = (await response.json()) as {
-    error?: { message?: string; errors?: { reason?: string }[] };
-  };
+  url.search = new URLSearchParams(params).toString();
+  if (!accessToken && key) url.searchParams.set("key", key);
+  const response = await fetch(url, {
+    headers: accessToken ? { Authorization: "Bearer " + accessToken } : undefined,
+    signal: AbortSignal.timeout(20000),
+  });
   if (!response.ok) {
-    throw Object.assign(
-      new Error(data.error?.message ?? "Erreur YouTube Data API."),
-      {
-        status: response.status,
-        reason: data.error?.errors?.[0]?.reason,
-      },
+    const data = (await response.json().catch(() => null)) as {
+      error?: {
+        message?: string;
+        errors?: { reason?: string }[];
+        details?: { reason?: string }[];
+      };
+    } | null;
+    const apiReason = data?.error?.errors?.[0]?.reason;
+    const detailReason = data?.error?.details?.find((detail) => detail.reason)
+      ?.reason;
+    const reason =
+      apiReason && apiReason !== "forbidden"
+        ? apiReason
+        : (detailReason ?? apiReason);
+    throw new YouTubeApiError(
+      path,
+      response.status,
+      typeof reason === "string" && /^[A-Za-z0-9_]{1,80}$/.test(reason)
+        ? reason
+        : undefined,
+      data?.error?.message ?? "Erreur YouTube Data API.",
     );
   }
 
-  return data as YouTubeResponse<T>;
+  return (await response.json()) as YouTubeResponse<T>;
 }
 
 export async function channelById(

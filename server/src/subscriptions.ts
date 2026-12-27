@@ -5,6 +5,7 @@ import { pool } from "./database.js";
 import {
   type ChannelInfo,
   type SyncSource,
+  YouTubeApiError,
   saveChannels,
   syncChannel,
   youtube,
@@ -47,21 +48,18 @@ async function subscriptionIds(token: string) {
   do {
     if (pages.has(pageToken)) throw new Error("Pagination répétée");
     pages.add(pageToken);
-    const url = new URL("https://www.googleapis.com/youtube/v3/subscriptions");
-    url.search = new URLSearchParams({
-      part: "snippet",
-      mine: "true",
-      maxResults: "50",
-      ...(pageToken ? { pageToken } : {}),
-    }).toString();
-    const response = await fetch(url, {
-      headers: { Authorization: "Bearer " + token },
-      signal: AbortSignal.timeout(20000),
-    });
-    if (response.status === 401) throw new AuthorizationExpired();
-    if (!response.ok)
-      throw Object.assign(new Error(), { status: response.status });
-    const page = pageSchema.parse(await response.json());
+    const page = pageSchema.parse(
+      await youtube<unknown>(
+        "subscriptions",
+        {
+          part: "snippet",
+          mine: "true",
+          maxResults: "50",
+          ...(pageToken ? { pageToken } : {}),
+        },
+        token,
+      ),
+    );
     expected = Math.max(expected, page.pageInfo.totalResults);
     for (const item of page.items) ids.add(item.snippet.resourceId.channelId);
     pageToken = page.nextPageToken ?? "";
@@ -193,14 +191,44 @@ async function synchronize(userId: number, job: Progress) {
     );
     if (fatal) throw fatal;
   } catch (error) {
-    if (error instanceof AuthorizationExpired) {
+    if (
+      error instanceof AuthorizationExpired ||
+      (error instanceof YouTubeApiError &&
+        error.operation === "subscriptions" &&
+        error.status === 401)
+    ) {
       await pool.query(
         "DELETE FROM youtube_connections WHERE user_id=$1 AND refresh_token=$2",
         [userId, grant],
       );
+      throw new AuthorizationExpired();
     }
     throw error;
   }
+}
+
+function syncErrorMessage(error: unknown) {
+  if (error instanceof AuthorizationExpired)
+    return "L’accès à YouTube a expiré. Autorisez à nouveau l’import.";
+  if (error instanceof YouTubeApiError) {
+    const { operation, status, reason } = error;
+    console.warn("Échec de la synchronisation YouTube", { operation, status, reason });
+    if (reason === "quotaExceeded" || reason === "dailyLimitExceeded")
+      return "Le quota YouTube Data API du projet est atteint. Réessayez après son renouvellement.";
+    if (status === 429 || reason === "rateLimitExceeded" || reason === "userRateLimitExceeded")
+      return "YouTube limite temporairement le nombre de requêtes. Réessayez dans quelques instants.";
+    if (reason === "API_KEY_IP_ADDRESS_BLOCKED")
+      return "La clé YouTube Data API refuse l’adresse IP de sortie du serveur.";
+    if (reason === "API_KEY_HTTP_REFERRER_BLOCKED")
+      return "La restriction par référent HTTP de la clé YouTube Data API bloque les requêtes du serveur.";
+    if (reason === "SERVICE_DISABLED" || reason === "accessNotConfigured")
+      return "YouTube Data API doit être activée dans le projet Google Cloud utilisé par TubePick.";
+    if (status === 403)
+      return operation === "subscriptions"
+        ? "YouTube a refusé l’accès à vos abonnements. Vérifiez les autorisations du compte Google."
+        : "YouTube a refusé l’accès aux chaînes ou aux vidéos. Vérifiez la configuration de la clé API.";
+  }
+  return "Synchronisation interrompue. Réessayez dans quelques instants.";
 }
 
 export function startSync(userId: number) {
@@ -222,12 +250,7 @@ export function startSync(userId: number) {
     })
     .catch((error) => {
       job.phase = "error";
-      job.message =
-        error instanceof AuthorizationExpired
-          ? "L’accès à YouTube a expiré. Autorisez à nouveau l’import."
-          : [403, 429].includes(error?.status)
-            ? "Accès YouTube refusé ou quota atteint. Vérifiez les autorisations ou réessayez plus tard."
-            : "Synchronisation interrompue. Réessayez dans quelques instants.";
+      job.message = syncErrorMessage(error);
     })
     .finally(() => {
       setTimeout(() => {
@@ -287,8 +310,9 @@ subscriptions.post("/sync", async (_req, res) => {
 subscriptions.delete("/connection", async (_req, res) => {
   const id = res.locals.user.id;
   await pool.query(
-    `WITH removed AS (DELETE FROM youtube_connections WHERE user_id=$1 RETURNING user_id)
-   UPDATE user_channels SET subscribed=false WHERE user_id=$1 AND subscribed`,
+    `WITH opted_out AS (UPDATE users SET youtube_auto_connect=false WHERE id=$1 RETURNING id),
+          removed AS (DELETE FROM youtube_connections USING opted_out WHERE user_id=opted_out.id)
+   UPDATE user_channels SET subscribed=false FROM opted_out WHERE user_id=opted_out.id AND subscribed`,
     [id],
   );
   jobs.delete(id);

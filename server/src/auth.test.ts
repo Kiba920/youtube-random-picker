@@ -339,12 +339,18 @@ test(
             calls.push(path);
             if (path === "subscriptions") {
               assert.equal(url.searchParams.get("mine"), "true");
+              assert.equal(url.searchParams.has("key"), false);
               assert.equal(
                 new Headers(options.headers).get("authorization"),
                 "Bearer mocked",
               );
               if (mode === "expired")
                 return new Response(null, { status: 401 });
+              if (["quotaExceeded", "rateLimitExceeded", "forbidden"].includes(mode))
+                return Response.json(
+                  { error: { errors: [{ reason: mode }] } },
+                  { status: 403 },
+                );
               const second = url.searchParams.has("pageToken");
               if (mode === "failure" && second)
                 return new Response(null, { status: 503 });
@@ -379,6 +385,16 @@ test(
                   },
                 ],
               });
+            if (path === "playlistItems" && mode === "blockedServerIp")
+              return Response.json(
+                {
+                  error: {
+                    errors: [{ reason: "forbidden" }],
+                    details: [{ reason: "API_KEY_IP_ADDRESS_BLOCKED" }],
+                  },
+                },
+                { status: 403 },
+              );
             if (path === "playlistItems")
               return Response.json({
                 items: [{ contentDetails: { videoId: "new" } }],
@@ -423,8 +439,8 @@ test(
           },
         );
         await pool.query("UPDATE channels SET synced_at=now()");
-        async function challenge() {
-          const challenge = await api("/youtube/connect", a, {});
+        async function challenge(automatic = false) {
+          const challenge = await api("/youtube/connect", a, { automatic });
           const params = new URL(challenge.data.url).searchParams;
           assert.ok(params.get("scope")?.includes(scope));
           assert.equal(params.get("access_type"), "offline");
@@ -461,8 +477,9 @@ test(
           assert.fail("Synchronization timed out");
         }
         await (
-          await challenge()
+          await challenge(true)
         )("denied", undefined, "error=access_denied");
+        await api("/youtube/connect", a, { automatic: true }, 204);
         claims = { sub: "bob" };
         await (
           await challenge()
@@ -473,6 +490,7 @@ test(
         await callback("expired", "");
         await callback("connected");
         await callback("expired");
+        await api("/youtube/connect", a, { automatic: true }, 204);
         const progress = await waitForJob();
         assert.equal(progress.completed, 2);
         assert.equal(progress.importedVideos, 1);
@@ -499,6 +517,23 @@ test(
           await waitForJob(mode === "failure" ? "error" : "done");
           assert.equal((await api("/channels", a)).data.length, 3);
         }
+        for (const [reason, message] of [
+          ["quotaExceeded", /quota YouTube Data API/],
+          ["rateLimitExceeded", /limite temporairement/],
+          ["forbidden", /refusé l’accès à vos abonnements/],
+        ] as const) {
+          mode = reason;
+          await api("/youtube/sync", a, {}, 202);
+          const progress = await waitForJob("error");
+          assert.match(progress.message, message);
+          assert.equal(progress.connected, true);
+          assert.equal((await api("/channels", a)).data.length, 3);
+        }
+        mode = "blockedServerIp";
+        await pool.query("UPDATE channels SET synced_at=NULL WHERE id='one'");
+        await api("/youtube/sync", a, {}, 202);
+        assert.match((await waitForJob("error")).message, /adresse IP de sortie/);
+        await pool.query("UPDATE channels SET synced_at=now() WHERE id='one'");
         mode = "empty";
         await signIn("alice", "alice@example.com", "Alice");
         await waitForJob();
@@ -515,7 +550,9 @@ test(
         await api("/youtube/sync", a, {}, 202);
         assert.equal((await waitForJob("error")).connected, false);
         assert.equal((await api("/auth/me", a)).data.id, alice.data.id);
+        await challenge(true);
         await api("/youtube/connection", a, undefined, 204, "DELETE");
+        await api("/youtube/connect", a, { automatic: true }, 204);
         assert.equal((await api("/channels", a)).data.length, 2);
         assert.equal((await api("/youtube/status", a)).data.imported, false);
       },

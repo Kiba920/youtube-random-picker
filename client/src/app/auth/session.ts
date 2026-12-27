@@ -56,7 +56,26 @@ export class Session {
     this.user.set(user);
     this.changes?.postMessage('login');
     this.message.set('');
+    try {
+      if (await this.authorizeYouTube(true)) return;
+    } catch (error) {
+      if (error instanceof HttpErrorResponse && error.status === 401) return;
+      await this.router.navigateByUrl('/channels?youtube=error', { replaceUrl: true });
+      return;
+    }
     await this.router.navigateByUrl('/dashboard', { replaceUrl: true });
+  }
+
+  async authorizeYouTube(automatic = false) {
+    const authorization = await firstValueFrom(
+      this.http.post<{ url: string } | null>(
+        api + '/youtube/connect',
+        automatic ? { automatic } : {},
+      ),
+    );
+    if (!authorization) return false;
+    window.location.assign(authorization.url);
+    return true;
   }
 
   async rename(displayName: string) {

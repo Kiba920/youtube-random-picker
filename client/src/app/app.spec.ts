@@ -137,6 +137,11 @@ describe('App', () => {
       expect(request.request.body).toEqual({ credential: 'from-google' });
       expect(request.request.withCredentials).toBe(true);
       request.flush(user);
+      await Promise.resolve();
+      const authorization = http.expectOne({ method: 'POST', url: api + '/youtube/connect' });
+      expect(authorization.request.body).toEqual({ automatic: true });
+      expect(authorization.request.headers.get('X-Picker-User')).toBe('8');
+      authorization.flush(null, { status: 204, statusText: 'No Content' });
       await expect.poll(() => TestBed.inject(Router).url).toBe('/dashboard');
       fixture.detectChanges();
       http.expectOne(api + '/channels').flush([]);
@@ -160,6 +165,22 @@ describe('App', () => {
     } finally {
       window.google = originalGoogle;
       script?.remove();
+    }
+  });
+
+  it('opens the YouTube authorization URL directly after signing in', async () => {
+    const previousUrl = window.location.href;
+    const session = TestBed.inject(Session);
+    const signIn = session.useGoogle('from-google');
+    http.expectOne(api + '/auth/google').flush(user);
+    await Promise.resolve();
+    http.expectOne(api + '/youtube/connect').flush({ url: '#youtube-consent' });
+    try {
+      await signIn;
+      expect(window.location.hash).toBe('#youtube-consent');
+      expect(TestBed.inject(Router).url).toBe('/');
+    } finally {
+      window.history.replaceState(window.history.state, '', previousUrl);
     }
   });
 

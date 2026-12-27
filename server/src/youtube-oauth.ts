@@ -7,6 +7,7 @@ import {
 } from "node:crypto";
 import { CodeChallengeMethod, OAuth2Client } from "google-auth-library";
 import type { Request, Response } from "express";
+import { z } from "zod";
 import { apiOrigin, secureCookies } from "./config.js";
 import { pool } from "./database.js";
 
@@ -92,11 +93,24 @@ function stateHash(state: string, secret: string) {
     .digest("hex");
 }
 
-export async function connect(_req: Request, res: Response) {
-  if (!configured())
+export async function connect(req: Request, res: Response) {
+  const { automatic } = z
+    .object({ automatic: z.boolean().optional() })
+    .parse(req.body ?? {});
+  if (!configured()) {
+    if (automatic) return res.sendStatus(204);
     return res
       .status(503)
       .json({ error: "L’import YouTube n’est pas configuré." });
+  }
+  if (automatic) {
+    const result = await pool.query(
+      `SELECT 1 FROM users WHERE id=$1 AND youtube_auto_connect
+       AND NOT EXISTS (SELECT 1 FROM youtube_connections WHERE user_id=$1)`,
+      [res.locals.user.id],
+    );
+    if (!result.rowCount) return res.sendStatus(204);
+  }
   const secret = randomBytes(32).toString("hex");
   const state = randomBytes(32).toString("hex");
   const client = oauth();
@@ -143,14 +157,20 @@ export async function finishAuthorization(req: Request, res: Response) {
   );
   if (!session) return "expired";
   res.clearCookie("picker_youtube", cookie);
-  if (req.query.error === "access_denied") return "denied";
+  const decline = async () => {
+    await pool.query("UPDATE users SET youtube_auto_connect=false WHERE id=$1", [
+      session.user_id,
+    ]);
+    return "denied";
+  };
+  if (req.query.error === "access_denied") return decline();
   if (typeof code !== "string") return "error";
   const client = oauth();
   const { tokens } = await client.getToken({
     code,
     codeVerifier: session.youtube_verifier,
   });
-  if (!tokens.scope?.split(" ").includes(scope)) return "denied";
+  if (!tokens.scope?.split(" ").includes(scope)) return decline();
   if (!tokens.id_token || !tokens.refresh_token) return "error";
   const ticket = await client.verifyIdToken({
     idToken: tokens.id_token,
@@ -158,8 +178,12 @@ export async function finishAuthorization(req: Request, res: Response) {
   });
   if (ticket.getPayload()?.sub !== session.google_sub) return "account";
   const result = await pool.query(
-    `INSERT INTO youtube_connections (user_id,refresh_token)
-    SELECT user_id,$2 FROM sessions WHERE token_hash=$1 AND expires_at>now()
+    `WITH authorized AS (
+      UPDATE users u SET youtube_auto_connect=true FROM sessions s
+      WHERE s.token_hash=$1 AND s.expires_at>now() AND u.id=s.user_id RETURNING u.id
+    )
+    INSERT INTO youtube_connections (user_id,refresh_token)
+    SELECT id,$2 FROM authorized
     ON CONFLICT (user_id) DO UPDATE SET refresh_token=EXCLUDED.refresh_token,synced_at=NULL`,
     [session.token_hash, encrypt(session.user_id, tokens.refresh_token)],
   );
