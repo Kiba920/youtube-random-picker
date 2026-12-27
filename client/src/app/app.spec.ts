@@ -10,6 +10,7 @@ import { App } from './app';
 import { routes } from './app.routes';
 import { provideRouter } from '@angular/router';
 import { DrawPage } from './draw/draw-page';
+import { vi } from 'vitest';
 
 describe('App', () => {
   let http: HttpTestingController;
@@ -50,6 +51,7 @@ describe('App', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     http.verify();
     window.YT = originalYoutubeApi;
   });
@@ -376,11 +378,29 @@ describe('App', () => {
     expect(app.videos).toHaveLength(61);
   });
 
-  it('renders the selected video as soon as the draw request finishes', async () => {
+  it.each([
+    { layout: 'desktop', mobile: false, reducedMotion: false, scrollBehavior: undefined },
+    { layout: 'mobile', mobile: true, reducedMotion: false, scrollBehavior: 'smooth' },
+    {
+      layout: 'mobile (reduced motion)',
+      mobile: true,
+      reducedMotion: true,
+      scrollBehavior: 'instant',
+    },
+  ])('shows the completed draw on $layout', async ({ mobile, reducedMotion, scrollBehavior }) => {
     const { fixture, app } = await fixtureWithLoadedData();
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(max-width: 740px)' ? mobile : reducedMotion,
+    }));
     app.go('draw');
     await fixture.whenStable();
     expect(fixture.debugElement.query(By.directive(DrawPage))?.componentInstance.vm).toBe(app);
+    const resultPanel: HTMLElement = fixture.nativeElement.querySelector('.result-panel');
+    const scrollToResult = vi.fn(() => {
+      expect(resultPanel.querySelector('.result-video')).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('.spin-overlay')).toBeNull();
+    });
+    resultPanel.scrollIntoView = scrollToResult;
     const drawing = app.draw();
     const candidates = http.expectOne(
       (request) =>
@@ -423,6 +443,7 @@ describe('App', () => {
     expect(app.carouselWinnerIndex).toBeLessThan(app.carouselItems.length - 1);
     expect(app.rouletteSpinning).toBe(true);
     expect(fixture.nativeElement.querySelector('.spin-overlay')).toBeTruthy();
+    expect(scrollToResult).not.toHaveBeenCalled();
     (app as any).finishCarousel();
     expect(app.showDrawResult).toBe(true);
     expect(app.result?.title).toBe('A new video');
@@ -434,6 +455,14 @@ describe('App', () => {
     expect(fixture.nativeElement.textContent).toContain('A new video');
     expect(fixture.nativeElement.querySelector('.spin-overlay')).toBeNull();
     expect(fixture.nativeElement.querySelector('.spinner')).toBeNull();
+    if (scrollBehavior) {
+      expect(scrollToResult).toHaveBeenCalledExactlyOnceWith({
+        block: 'start',
+        behavior: scrollBehavior,
+      });
+    } else {
+      expect(scrollToResult).not.toHaveBeenCalled();
+    }
   });
 
   it('can draw when the only eligible video is already watched', async () => {

@@ -4,10 +4,12 @@ import {
   DestroyRef,
   ElementRef,
   HostListener,
+  Injector,
   OnInit,
   OnDestroy,
   ViewChild,
   ViewEncapsulation,
+  afterNextRender,
   inject,
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
@@ -103,6 +105,8 @@ export class App implements OnInit, OnDestroy {
 
   private readonly http = inject(HttpClient);
   private readonly cdr = inject(ChangeDetectorRef);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
   private readonly sanitizer = inject(DomSanitizer);
   private readonly router = inject(Router);
   private readonly base = api;
@@ -412,6 +416,7 @@ export class App implements OnInit, OnDestroy {
     } finally {
       this.drawBusy = false;
       this.updateView();
+      this.scrollToDrawResult();
     }
   }
 
@@ -472,6 +477,28 @@ export class App implements OnInit, OnDestroy {
     this.rouletteSpinning = false;
     this.showDrawResult = true;
     this.updateView();
+    this.scrollToDrawResult();
+  }
+
+  private scrollToDrawResult(): void {
+    if (this.page !== 'draw' || this.drawBusy || !this.showDrawResult || !this.result) return;
+    const stackedLayout = window.matchMedia?.('(max-width: 740px)');
+    if (!stackedLayout?.matches) return;
+
+    afterNextRender(
+      {
+        write: () => {
+          if (!stackedLayout.matches || this.page !== 'draw' || !this.showDrawResult) return;
+          this.host.nativeElement.querySelector('.result-panel')?.scrollIntoView({
+            block: 'start',
+            behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+              ? 'instant'
+              : 'smooth',
+          });
+        },
+      },
+      { injector: this.injector },
+    );
   }
 
   private prepareSpinAudio(): void {
