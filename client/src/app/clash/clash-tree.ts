@@ -12,7 +12,10 @@ export class ClashTree {
   readonly game = input.required<Clash>();
   readonly size = computed(() => this.game().channels.length);
   readonly root = computed(() => 2 * this.size() - 2);
-  readonly focus = linkedSignal(() => this.root());
+  readonly focus = linkedSignal({
+    source: () => this.game().id,
+    computation: () => this.root(),
+  });
   readonly label = computed(() => roundName(this.root() - this.focus() + 1));
 
   nextRound() {

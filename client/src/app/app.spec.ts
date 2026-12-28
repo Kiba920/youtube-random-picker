@@ -19,6 +19,34 @@ describe('App', () => {
   let reportPlayerReady: (state: number) => void;
   let changePlayerState: (data: number) => void;
 
+  // jsdom provides the dialog element but not its modal methods.
+  const dialogs = HTMLDialogElement.prototype;
+  const mockDialogs = !dialogs.showModal;
+  beforeAll(() => {
+    if (!mockDialogs) return;
+    dialogs.showModal = function () {
+      this.open = true;
+      this.querySelector<HTMLElement>('[autofocus]')?.focus();
+    };
+    dialogs.close = function () {
+      this.open = false;
+    };
+  });
+  afterAll(() => {
+    if (!mockDialogs) return;
+    Reflect.deleteProperty(dialogs, 'showModal');
+    Reflect.deleteProperty(dialogs, 'close');
+  });
+
+  async function answerDialog(action: string) {
+    await expect.poll(() => document.querySelector('app-confirmation dialog[open]')).toBeTruthy();
+    const buttons = document.querySelectorAll<HTMLButtonElement>('app-confirmation button');
+    const button = Array.from(buttons).find((item) => item.textContent.trim() === action);
+    expect(button).toBeDefined();
+    button!.click();
+    await Promise.resolve();
+  }
+
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [Root],
@@ -311,13 +339,99 @@ describe('App', () => {
     expect(page.querySelector('.victory h2')?.textContent).toContain('Gamma');
     expect(page.querySelectorAll('.burst').length).toBeGreaterThan(0);
     expect(page.querySelector('.tree')?.textContent).toContain('Bêta');
-    vi.stubGlobal('confirm', () => true);
     page.querySelector<HTMLButtonElement>('app-clash-visibility button')!.click();
+    await answerDialog('Publier');
     const publication = http.expectOne({ method: 'PATCH', url: '/api/clashes/42' });
     expect(publication.request.body).toEqual({ published: true });
     publication.flush({ published: true });
     await fixture.whenStable();
     expect(page.textContent).toContain('Rendre privé');
+  });
+
+  it('confirms a new Clash mid-tournament and keeps the current duel if the draw fails', async () => {
+    const { fixture } = await fixtureWithLoadedData();
+    const page = fixture.nativeElement as HTMLElement;
+    await TestBed.inject(Router).navigateByUrl('/clash');
+    fixture.detectChanges();
+    http.expectOne('/api/clashes/current').flush({ ...clash, winners: [0] });
+    http.expectOne('/api/clashes/community').flush([]);
+    await fixture.whenStable();
+    const restart = page.querySelector<HTMLButtonElement>('.controls .primary')!;
+    const url = '/api/clashes/42/restart';
+    restart.click();
+    await answerDialog('Annuler');
+    await fixture.whenStable();
+    http.expectNone(url);
+    restart.click();
+    await answerDialog('Nouveau Clash');
+    http
+      .expectOne(url)
+      .flush({ error: 'Abonnements insuffisants.' }, { status: 400, statusText: 'Bad Request' });
+    await fixture.whenStable();
+    expect(page.textContent).toContain('Abonnements insuffisants.');
+    expect(page.querySelector('.round')?.textContent).toContain('Finale');
+    restart.click();
+    restart.click();
+    await answerDialog('Nouveau Clash');
+    const request = http.expectOne({ method: 'POST', url });
+    expect(request.request.body).toEqual({ duel: 1 });
+    request.flush({ ...clash, id: 43 });
+    await fixture.whenStable();
+    expect(page.querySelector('.round')?.textContent).toContain('Duel 1 / 2');
+    expect(page.querySelector('.fight')?.textContent).toContain('Bêta');
+    page.querySelector<HTMLButtonElement>('.fighter')!.click();
+    http.expectOne('/api/clashes/43/choices').flush({ finishedAt: null });
+    await fixture.whenStable();
+  });
+
+  it('cancels Clash abandonment on Escape or backdrop and only deletes on confirmation', async () => {
+    const { fixture } = await fixtureWithLoadedData();
+    const page = fixture.nativeElement as HTMLElement;
+    await TestBed.inject(Router).navigateByUrl('/clash');
+    fixture.detectChanges();
+    http.expectOne('/api/clashes/current').flush(clash);
+    http.expectOne('/api/clashes/community').flush([]);
+    await fixture.whenStable();
+    const abandon = page.querySelector<HTMLButtonElement>('.controls .text-btn')!;
+    const selector = 'app-confirmation dialog[open]';
+    for (const event of ['cancel', 'click']) {
+      abandon.click();
+      await fixture.whenStable();
+      const dialog = page.querySelector<HTMLDialogElement>(selector)!;
+      expect(dialog.textContent).toContain('Abandonner ce Clash ?');
+      expect(document.activeElement).toBe(dialog.querySelector('.subtle-btn'));
+      dialog.dispatchEvent(new Event(event, { cancelable: true }));
+      await fixture.whenStable();
+      expect(page.querySelector(selector)).toBeNull();
+      http.expectNone('/api/clashes/42');
+    }
+    abandon.click();
+    await answerDialog('Abandonner');
+    http.expectOne({ method: 'DELETE', url: '/api/clashes/42' }).flush(null);
+    await fixture.whenStable();
+    expect(page.querySelector('.intro')).toBeTruthy();
+  });
+
+  it('dismisses pending confirmations on navigation and keeps channel and video data intact', async () => {
+    const { fixture, app } = await fixtureWithLoadedData();
+    const removal = app.remove({
+      ...contestants[0],
+      drawEnabled: true,
+      subscribed: false,
+      video_count: 1,
+      synced_at: null,
+    });
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('app-confirmation').textContent).toContain('Alpha');
+    await TestBed.inject(Router).navigateByUrl('/channels');
+    await removal;
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('app-confirmation')).toBeNull();
+    const reset = app.reset();
+    await answerDialog('Annuler');
+    await reset;
+    http.expectNone('/api/channels/Alpha');
+    http.expectNone('/api/videos/reset');
   });
 
   it('opens a shared bracket without exposing account settings', async () => {

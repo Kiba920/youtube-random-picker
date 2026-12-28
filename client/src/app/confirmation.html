@@ -1,0 +1,39 @@
+<dialog
+  #dialog
+  aria-labelledby="confirmation-title"
+  aria-describedby="confirmation-message"
+  [class.sharing]="options().sharing"
+  (cancel)="$event.preventDefault(); finish(false)"
+  (click)="$event.target === dialog && finish(false)"
+>
+  <div class="body">
+    <div class="icon" aria-hidden="true">
+      <svg
+        width="24"
+        height="24"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        @if (options().sharing) {
+          <circle cx="6" cy="12" r="3" />
+          <circle cx="18" cy="5" r="3" />
+          <circle cx="18" cy="19" r="3" />
+          <path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4" />
+        } @else {
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 7.5v5M12 16h.01" />
+        }
+      </svg>
+    </div>
+    <h2 id="confirmation-title">{{ options().title }}</h2>
+    <p id="confirmation-message">{{ options().message }}</p>
+    <div class="buttons">
+      <button class="subtle-btn" autofocus (click)="finish(false)">Annuler</button>
+      <button class="primary" (click)="finish(true)">{{ options().action }}</button>
+    </div>
+  </div>
+</dialog>

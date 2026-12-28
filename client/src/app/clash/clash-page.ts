@@ -26,6 +26,7 @@ export class ClashPage extends PageContext {
     if (!game || game.finishedAt) return null;
     const index = game.winners.length;
     return {
+      key: `${game.id}:${index}`,
       index,
       round: roundName(game.channels.length - 1 - index),
       pair: [entrant(game, 2 * index)!, entrant(game, 2 * index + 1)!],
@@ -48,6 +49,22 @@ export class ClashPage extends PageContext {
     return this.run(() => firstValueFrom(this.http.post<Clash>(clashes, {})));
   }
 
+  async restart(game: Clash) {
+    if (this.busy()) return;
+    const accepted = await this.vm.confirmation.ask({
+      title: 'Lancer un nouveau Clash ?',
+      message:
+        'Un nouveau tirage parmi vos abonnements actuels remplacera ce tournoi. Les choix en cours seront perdus.',
+      action: 'Nouveau Clash',
+    });
+    if (!accepted) return;
+    return this.run(() =>
+      firstValueFrom(
+        this.http.post<Clash>(clashes + '/' + game.id + '/restart', { duel: game.winners.length }),
+      ),
+    );
+  }
+
   choose(game: Clash, winner: number) {
     return this.run(async () => {
       const result = await firstValueFrom(
@@ -60,8 +77,15 @@ export class ClashPage extends PageContext {
     });
   }
 
-  cancel(game: Clash) {
-    if (!confirm('Abandonner ce Clash ? Tous les choix de ce tournoi seront perdus.')) return;
+  async cancel(game: Clash) {
+    if (this.busy()) return;
+    const accepted = await this.vm.confirmation.ask({
+      title: 'Abandonner ce Clash ?',
+      message:
+        'Tous les choix de ce tournoi seront perdus. Vos Clash terminés resteront disponibles sur votre profil.',
+      action: 'Abandonner',
+    });
+    if (!accepted) return;
     return this.run(async () => {
       await firstValueFrom(this.http.delete(clashes + '/' + game.id));
       return null;

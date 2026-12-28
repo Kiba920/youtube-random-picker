@@ -4,6 +4,7 @@ import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { api, Session } from '../auth/session';
+import { Confirmation } from '../confirmation';
 
 type SyncState = {
   configured: boolean;
@@ -29,6 +30,7 @@ export class Subscriptions {
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
   private readonly session = inject(Session);
+  private readonly confirmation = inject(Confirmation);
   private readonly destroy = inject(DestroyRef);
   private timer?: number;
   readonly page = input.required<string>();
@@ -89,13 +91,15 @@ export class Subscriptions {
 
   async action(kind: 'connect' | 'sync' | 'disconnect' | 'retry') {
     if (this.busy()) return;
-    if (
-      kind === 'disconnect' &&
-      !confirm(
-        'Arrêter la synchronisation et retirer les chaînes importées de TubePick ? Vos ajouts manuels et votre historique seront conservés.',
-      )
-    )
-      return;
+    if (kind === 'disconnect') {
+      const accepted = await this.confirmation.ask({
+        title: 'Dissocier YouTube ?',
+        message:
+          'La synchronisation s’arrêtera et les chaînes importées seront retirées de TubePick. Vos ajouts manuels et votre historique seront conservés.',
+        action: 'Dissocier YouTube',
+      });
+      if (!accepted) return;
+    }
     this.busy.set(true);
     this.error.set('');
     try {

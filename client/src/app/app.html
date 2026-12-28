@@ -1,4 +1,7 @@
 <div class="shell">
+  @if (confirmation.pending(); as options) {
+    <app-confirmation [options]="options" />
+  }
   <ng-template #navigation>
     <a
       appBrand

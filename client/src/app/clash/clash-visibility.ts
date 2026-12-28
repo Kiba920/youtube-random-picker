@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Component, inject, input, output, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { clashes } from './clash';
+import { Confirmation } from '../confirmation';
 
 @Component({
   selector: 'app-clash-visibility',
@@ -22,6 +23,7 @@ import { clashes } from './clash';
 })
 export class ClashVisibility {
   private readonly http = inject(HttpClient);
+  private readonly confirmation = inject(Confirmation);
   readonly id = input.required<number>();
   readonly published = input.required<boolean>();
   readonly changed = output<boolean>();
@@ -30,13 +32,16 @@ export class ClashVisibility {
 
   async toggle() {
     if (this.busy()) return;
-    if (
-      !this.published() &&
-      !confirm(
-        'Tous les membres de TubePick pourront voir votre nom d’affichage, toutes les chaînes de ce tournoi et vos choix. Publier cet arbre sur votre profil ?',
-      )
-    )
-      return;
+    if (!this.published()) {
+      const accepted = await this.confirmation.ask({
+        title: 'Publier ce Clash sur votre profil ?',
+        message:
+          'Tous les membres de TubePick pourront voir votre nom d’affichage, toutes les chaînes de ce tournoi et vos choix.',
+        action: 'Publier',
+        sharing: true,
+      });
+      if (!accepted) return;
+    }
     this.busy.set(true);
     this.failed.set(false);
     try {

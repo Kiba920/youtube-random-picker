@@ -10,7 +10,8 @@
     {{ error() }}
     <button class="subtle-btn" (click)="load()">Recharger le tournoi</button>
   </p>
-} @else if (game(); as current) {
+}
+@if (game(); as current) {
   @let total = current.channels.length - 1;
   @if (duel(); as match) {
     <section class="arena playing" [attr.aria-busy]="busy()">
@@ -18,7 +19,7 @@
         {{ match.round }} <span>·</span> Duel {{ match.index + 1 }} / {{ total }}
       </div>
       <h2>Quelle chaîne préférez-vous ?</h2>
-      @for (fight of [match]; track fight.index) {
+      @for (fight of [match]; track fight.key) {
         <div class="fight">
           @for (index of fight.pair; track index) {
             @let channel = current.channels[index];
@@ -54,7 +55,12 @@
       <span role="status">{{
         busy() ? 'Enregistrement…' : 'Progression enregistrée · Reprise automatique'
       }}</span>
-      <button class="text-btn" (click)="cancel(current)" [disabled]="busy()">Abandonner</button>
+      <div class="controls">
+        <button class="text-btn" (click)="cancel(current)" [disabled]="busy()">Abandonner</button>
+        <button class="primary" (click)="restart(current)" [disabled]="busy()">
+          Nouveau Clash
+        </button>
+      </div>
     </div>
     <details class="panel">
       <summary>Arbre du tournoi · {{ current.channels.length }} chaînes</summary>
@@ -100,7 +106,7 @@
   }
 } @else if (busy()) {
   <p role="status">Chargement du tournoi…</p>
-} @else {
+} @else if (!error()) {
   <section class="arena intro">
     <div class="round">1 contre 1 · Élimination directe</div>
     <svg class="cup" viewBox="0 0 120 104" aria-hidden="true">

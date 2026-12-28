@@ -48,7 +48,7 @@
   }
 }
 
-body:has(#mobile-menu[open], .spin-overlay) {
+body:has(#mobile-menu[open], app-confirmation dialog[open], .spin-overlay) {
   overflow: hidden;
 }
 

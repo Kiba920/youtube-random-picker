@@ -18,6 +18,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { api, Session } from './auth/session';
 import { Subscriptions } from './channels/subscriptions';
 import { Brand } from './brand';
+import { Confirmation, ConfirmationDialog } from './confirmation';
 import type { RatingSummary } from './community-rating';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
@@ -103,7 +104,8 @@ declare global {
 @Component({
   selector: 'app-workspace',
   standalone: true,
-  imports: [Brand, NgTemplateOutlet, RouterOutlet, Subscriptions],
+  imports: [Brand, ConfirmationDialog, NgTemplateOutlet, RouterOutlet, Subscriptions],
+  providers: [Confirmation],
   templateUrl: './app.html',
   styleUrls: ['./player.scss', './responsive.scss'],
   encapsulation: ViewEncapsulation.None,
@@ -121,6 +123,7 @@ export class App implements OnInit, OnDestroy {
   private readonly base = api;
   private readonly destroyRef = inject(DestroyRef);
   readonly session = inject(Session);
+  readonly confirmation = inject(Confirmation);
 
   page: Page = 'dashboard';
   channels: Channel[] = [];
@@ -216,6 +219,7 @@ export class App implements OnInit, OnDestroy {
   }
 
   private syncPageWithUrl(url: string): void {
+    this.confirmation.answer(false);
     this.closeMenu();
     const previous = this.page;
     const path = url.split('?')[0];
@@ -371,7 +375,12 @@ export class App implements OnInit, OnDestroy {
   }
 
   async remove(channel: Channel): Promise<void> {
-    if (!confirm(`Supprimer la chaîne « ${channel.title} » ?`)) return;
+    const accepted = await this.confirmation.ask({
+      title: 'Retirer cette chaîne ?',
+      message: `« ${channel.title} » sera retirée de votre bibliothèque. Votre historique et vos notes seront conservés.`,
+      action: 'Retirer la chaîne',
+    });
+    if (!accepted) return;
     try {
       await firstValueFrom(this.http.delete(`${this.base}/channels/${channel.id}`));
       if (this.selectedChannel === channel.id) this.selectedChannel = '';
@@ -668,7 +677,13 @@ export class App implements OnInit, OnDestroy {
   }
 
   async reset(): Promise<void> {
-    if (!confirm('Réinitialiser le statut de toutes les vidéos ?')) return;
+    const accepted = await this.confirmation.ask({
+      title: 'Réinitialiser le visionnage ?',
+      message:
+        'Toutes vos vidéos seront marquées comme non visionnées, y compris les vidéos ignorées. Vos notes seront conservées.',
+      action: 'Réinitialiser',
+    });
+    if (!accepted) return;
     this.refreshing = true;
     this.updateView();
     try {
@@ -931,7 +946,7 @@ export class App implements OnInit, OnDestroy {
 
   @HostListener('document:keydown.escape')
   onEscape(): void {
-    if (this.menu?.nativeElement.open) return;
+    if (this.menu?.nativeElement.open || this.confirmation.pending()) return;
     if (this.activeVideo) this.closePlayer();
   }
 

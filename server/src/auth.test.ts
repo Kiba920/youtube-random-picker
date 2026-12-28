@@ -199,7 +199,31 @@ test(
            VALUES ($1, 'three', true, false)`,
           [alice.data.id],
         );
-        const { data: game } = await api(path, a, {}, 201);
+        const first = (await api(path, a, {}, 201)).data;
+        const original = path + "/" + first.id;
+        const restart = original + "/restart";
+        await api(original + "/choices", a, { duel: 0, winner: 1 });
+        await api(restart, b, { duel: 1 }, 409);
+        await api(restart, a, { duel: 0 }, 409);
+        await pool.query(
+          "UPDATE user_channels SET subscribed = false WHERE user_id = $1 AND channel_id <> 'one'",
+          [alice.data.id],
+        );
+        await api(restart, a, { duel: 1 }, 400);
+        assert.deepEqual((await api(path + "/current", a)).data, {
+          ...first,
+          winners: [1],
+        });
+        await pool.query(
+          "UPDATE user_channels SET subscribed = true WHERE user_id = $1",
+          [alice.data.id],
+        );
+        const { data: game } = await api(restart, a, { duel: 1 }, 201);
+        assert.notEqual(game.id, first.id);
+        assert.deepEqual(game.winners, []);
+        assert.deepEqual((await api(path + "/current", a)).data, game);
+        await api(original, a, undefined, 404);
+        await api(restart, a, { duel: 1 }, 409);
         const tree = path + "/" + game.id;
         const vote = tree + "/choices";
         assert.deepEqual(
@@ -218,6 +242,7 @@ test(
         await pool.query("DELETE FROM channels WHERE id = 'three'");
         await api(vote, a, { duel: 1, winner: 0 }, 400);
         assert.ok((await api(vote, a, { duel: 1, winner: 1 })).data.finishedAt);
+        await api(tree + "/restart", a, { duel: 2 }, 409);
         assert.equal((await api(path + "/current", a)).data, null);
         assert.equal(
           (await api(path + "/mine", a)).data[0].champion.id,

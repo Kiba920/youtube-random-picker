@@ -9,6 +9,15 @@ const choice = z.object({
   winner: z.number().int().nonnegative(),
 });
 const fields = 'id, channels, winners, published, finished_at AS "finishedAt"';
+// Snapshot the current subscriptions and shuffle them once per tournament.
+const draw = `
+  SELECT jsonb_agg(jsonb_build_object(
+    'id', c.id, 'title', c.title, 'thumbnail', c.thumbnail
+  ) ORDER BY random()) AS channels
+  FROM channels c JOIN user_channels uc ON c.id = uc.channel_id
+  WHERE uc.user_id = $1 AND uc.subscribed
+  HAVING count(*) >= 2`;
+const tooFew = { error: "Il faut au moins deux abonnements YouTube." };
 const summary = `
   c.id, c.finished_at AS "finishedAt", c.published,
   jsonb_array_length(c.channels) AS size,
@@ -23,15 +32,9 @@ clashes.get("/current", async (_req, res) => {
 });
 
 clashes.post("/", async (_req, res) => {
-  // Freeze both the random draw and the channel details, even after an unsubscribe.
   const result = await pool.query(
     `INSERT INTO clashes (user_id, channels)
-     SELECT $1, jsonb_agg(jsonb_build_object(
-       'id', c.id, 'title', c.title, 'thumbnail', c.thumbnail
-     ) ORDER BY random())
-     FROM channels c JOIN user_channels uc ON c.id = uc.channel_id
-     WHERE uc.user_id = $1 AND uc.subscribed
-     HAVING count(*) >= 2
+     SELECT $1, channels FROM (${draw}) entrants
      ON CONFLICT DO NOTHING RETURNING ${fields}`,
     [res.locals.user.id],
   );
@@ -42,7 +45,32 @@ clashes.post("/", async (_req, res) => {
   );
   if (active.rowCount)
     return res.status(409).json({ error: "Un Clash est déjà en cours." });
-  res.status(400).json({ error: "Il faut au moins deux abonnements YouTube." });
+  res.status(400).json(tooFew);
+});
+
+clashes.post("/:id/restart", async (req, res) => {
+  const { duel } = choice.pick({ duel: true }).parse(req.body);
+  const params = [res.locals.user.id, id.parse(req.params.id), duel];
+  // Only replace the confirmed duel, and only if a new draw is possible.
+  const result = await pool.query(
+    `WITH previous AS (
+       DELETE FROM clashes c USING (${draw}) entrants
+       WHERE c.user_id = $1 AND c.id = $2 AND c.finished_at IS NULL
+         AND cardinality(c.winners) = $3
+       RETURNING entrants.channels
+     )
+     INSERT INTO clashes (user_id, channels)
+     SELECT $1, channels FROM previous RETURNING ${fields}`,
+    params,
+  );
+  if (result.rowCount) return res.status(201).json(result.rows[0]);
+  const current = await pool.query(
+    `SELECT 1 FROM clashes WHERE user_id = $1 AND id = $2
+       AND finished_at IS NULL AND cardinality(winners) = $3`,
+    params,
+  );
+  if (current.rowCount) return res.status(400).json(tooFew);
+  res.status(409).json({ error: "Ce duel n’est plus en cours." });
 });
 
 clashes.post("/:id/choices", async (req, res) => {
