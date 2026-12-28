@@ -4,6 +4,7 @@ import { LoginPage } from './auth/login-page';
 import { ProfilePage } from './profile/profile-page';
 import { guestOnly, requiresSession } from './auth/session';
 import { ChannelsPage } from './channels/channels-page';
+import { ClashList } from './clash/clash-list';
 import { DashboardPage } from './dashboard/dashboard-page';
 import { DrawPage } from './draw/draw-page';
 import { HistoryPage } from './history/history-page';
@@ -22,6 +23,12 @@ export const routes: Routes = [
     canActivate: [requiresSession],
     children: [
       { path: 'profile', component: ProfilePage, title: pageTitle('Mon profil') },
+      { path: 'profile/:id', component: ClashList, title: pageTitle('Profil Clash') },
+      {
+        path: 'clash',
+        loadComponent: () => import('./clash/clash-page').then((m) => m.ClashPage),
+        title: pageTitle('Clash'),
+      },
       { path: 'dashboard', component: DashboardPage, title: pageTitle('Vue d’ensemble') },
       { path: 'channels', component: ChannelsPage, title: pageTitle('Chaînes') },
       { path: 'draw', component: DrawPage, title: pageTitle('Tirage au sort') },

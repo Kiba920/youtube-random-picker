@@ -94,6 +94,17 @@ const schema = `
   ALTER TABLE user_channels ADD COLUMN IF NOT EXISTS manual BOOLEAN NOT NULL DEFAULT true,
     ADD COLUMN IF NOT EXISTS subscribed BOOLEAN NOT NULL DEFAULT false,
     ADD COLUMN IF NOT EXISTS draw_enabled BOOLEAN NOT NULL DEFAULT true;
+  CREATE TABLE IF NOT EXISTS clashes (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    channels JSONB NOT NULL CHECK (jsonb_array_length(channels) >= 2),
+    winners INTEGER[] NOT NULL DEFAULT '{}',
+    finished_at TIMESTAMPTZ,
+    published BOOLEAN NOT NULL DEFAULT false,
+    CHECK (NOT published OR finished_at IS NOT NULL)
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS clashes_active_idx ON clashes(user_id) WHERE finished_at IS NULL;
+  CREATE INDEX IF NOT EXISTS clashes_profile_idx ON clashes(user_id, finished_at DESC);
   CREATE TABLE IF NOT EXISTS youtube_connections (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     refresh_token TEXT NOT NULL,

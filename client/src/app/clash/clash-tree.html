@@ -1,0 +1,40 @@
+<div class="tree-tools">
+  <strong>{{ label() }}</strong>
+  @if (focus() !== root()) {
+    <button class="subtle-btn" (click)="nextRound()">↑ Tour suivant</button>
+    <button class="subtle-btn" (click)="focus.set(root())">Finale</button>
+  }
+</div>
+<div class="tree" role="region" aria-label="Arbre du tournoi">
+  @for (level of levels(); track $index) {
+    <div class="level">
+      @for (node of level; track $index) {
+        <div class="branch" [class.empty]="!node">
+          @if (node) {
+            <div class="node" [class.won]="node.won" [class.children]="node.children">
+              @if (node.channel; as channel) {
+                <app-clash-avatar [channel]="channel" />
+                <span>{{ channel.title }}</span>
+              } @else {
+                <span>À déterminer</span>
+              }
+              @if (node.expandable) {
+                <button
+                  class="subtle-btn"
+                  (click)="focus.set(node.slot)"
+                  [attr.aria-label]="
+                    node.channel
+                      ? 'Voir le duel remporté par ' + node.channel.title
+                      : 'Voir le duel à venir'
+                  "
+                >
+                  Voir le duel ↓
+                </button>
+              }
+            </div>
+          }
+        </div>
+      }
+    </div>
+  }
+</div>

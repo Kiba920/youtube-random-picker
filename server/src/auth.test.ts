@@ -180,6 +180,84 @@ test(
     await initializeDatabase();
     const bob = await signIn("bob", "bob@example.com", "Bob");
     const b = bob.cookie;
+    await t.test(
+      "Clash draws subscriptions once and shares only finished trees on request",
+      async () => {
+        const path = "/clashes";
+        const profile = path + "/profiles/" + alice.data.id;
+        await api(path + "/current", "", undefined, 401);
+        await api(path, a, {}, 400); // manual additions alone do not count
+        await pool.query(
+          "INSERT INTO channels (id, title) VALUES ('three', 'Three')",
+        );
+        await pool.query(
+          "UPDATE user_channels SET subscribed = true, draw_enabled = false WHERE user_id = $1",
+          [alice.data.id],
+        );
+        await pool.query(
+          `INSERT INTO user_channels (user_id, channel_id, subscribed, manual)
+           VALUES ($1, 'three', true, false)`,
+          [alice.data.id],
+        );
+        const { data: game } = await api(path, a, {}, 201);
+        const tree = path + "/" + game.id;
+        const vote = tree + "/choices";
+        assert.deepEqual(
+          game.channels.map((c: { id: string }) => c.id).sort(),
+          ["one", "three", "two"],
+        );
+        await api(path, a, {}, 409);
+        await api(tree, a, { published: true }, 404, "PATCH");
+        await api(tree, b, undefined, 404);
+        await api(vote, b, { duel: 0, winner: 0 }, 409);
+        await api(tree, b, undefined, 409, "DELETE");
+        await api(vote, a, { duel: 0, winner: 2 }, 400);
+        await api(vote, a, { duel: 0, winner: 1 });
+        await api(vote, a, { duel: 0, winner: 0 }, 409);
+        assert.deepEqual((await api(path + "/current", a)).data.winners, [1]);
+        await pool.query("DELETE FROM channels WHERE id = 'three'");
+        await api(vote, a, { duel: 1, winner: 0 }, 400);
+        assert.ok((await api(vote, a, { duel: 1, winner: 1 })).data.finishedAt);
+        assert.equal((await api(path + "/current", a)).data, null);
+        assert.equal(
+          (await api(path + "/mine", a)).data[0].champion.id,
+          game.channels[1].id,
+        );
+        await api(tree, b, undefined, 404);
+        await api(profile, b, undefined, 404);
+        await api(tree, b, { published: true }, 404, "PATCH");
+        await api(tree, a, { published: true }, 200, "PATCH");
+        const shared = (await api(profile, b)).data[0];
+        assert.equal(shared.displayName, alice.data.displayName);
+        assert.equal(shared.email, undefined);
+        assert.equal(
+          (await api(path + "/community", b)).data[0].userId,
+          alice.data.id,
+        );
+        assert.deepEqual((await api(tree, b)).data.winners, [1, 1]);
+        await api(tree, a, { published: false }, 200, "PATCH");
+        await api(tree, b, undefined, 404);
+        assert.deepEqual((await api(path + "/community", b)).data, []);
+        const next = (await api(path, a, {}, 201)).data;
+        await api(path + "/" + next.id, a, undefined, 204, "DELETE");
+        const final = (await api(path, a, {}, 201)).data;
+        const votes = await Promise.all(
+          [0, 1].map((winner) =>
+            fetch(base + path + "/" + final.id + "/choices", {
+              method: "POST",
+              headers: { cookie: a, "Content-Type": "application/json" },
+              body: JSON.stringify({ duel: 0, winner }),
+            }),
+          ),
+        );
+        assert.deepEqual(votes.map((vote) => vote.status).sort(), [200, 409]);
+        assert.equal((await api(path + "/mine", a)).data.length, 2);
+        await pool.query(
+          "UPDATE user_channels SET subscribed = false, draw_enabled = true WHERE user_id = $1",
+          [alice.data.id],
+        );
+      },
+    );
     await assignLibrary(bob.data.email);
     assert.deepEqual((await api("/channels", b)).data, []);
     assert.equal((await api("/stats", a)).data.watched, 1);

@@ -57,7 +57,16 @@ type DashboardStats = {
   draws: number;
 };
 type ReelSlot = { key: number; video: Video };
-type Page = 'dashboard' | 'channels' | 'draw' | 'videos' | 'history' | 'player' | 'profile';
+type Page =
+  | 'dashboard'
+  | 'channels'
+  | 'draw'
+  | 'videos'
+  | 'history'
+  | 'player'
+  | 'profile'
+  | 'clash'
+  | 'member';
 type PlayableVideo = {
   id: string;
   title: string;
@@ -213,6 +222,8 @@ export class App implements OnInit, OnDestroy {
     if (path.startsWith('/player/')) this.page = 'player';
     else if (path === '/channels') this.page = 'channels';
     else if (path === '/draw') this.page = 'draw';
+    else if (path === '/clash') this.page = 'clash';
+    else if (path.startsWith('/profile/')) this.page = 'member';
     else if (path === '/videos') this.page = 'videos';
     else if (path === '/history') this.page = 'history';
     else if (path === '/profile') this.page = 'profile';
@@ -681,7 +692,7 @@ export class App implements OnInit, OnDestroy {
     }
   }
 
-  go(page: Exclude<Page, 'player'>): void {
+  go(page: Exclude<Page, 'player' | 'member'>): void {
     this.closeMenu();
     if (this.page === 'player') this.clearPlayerState();
     void this.router.navigate(['/', page]);
@@ -727,6 +738,7 @@ export class App implements OnInit, OnDestroy {
     const validPages: Exclude<Page, 'player'>[] = [
       'dashboard',
       'channels',
+      'clash',
       'draw',
       'videos',
       'history',
@@ -808,6 +820,8 @@ export class App implements OnInit, OnDestroy {
       videos: 'Toutes les vidéos',
       history: 'Historique',
       profile: 'Mon profil',
+      clash: 'Clash',
+      member: 'Profil Clash',
       player: 'Lecture vidéo',
     };
     return labels[this.page];
@@ -821,6 +835,8 @@ export class App implements OnInit, OnDestroy {
       videos: 'Toutes les vidéos',
       history: 'Historique',
       profile: 'Mon profil',
+      clash: 'Clash',
+      member: 'Profil Clash',
     };
     return labels[this.previousPage];
   }

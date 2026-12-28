@@ -1,0 +1,103 @@
+:host {
+  display: block;
+  --wire: color-mix(in srgb, var(--muted) 55%, var(--line));
+}
+.tree-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0;
+  font-size: 13px;
+  flex-wrap: wrap;
+  .subtle-btn {
+    color: var(--ink);
+    font-size: 12px;
+  }
+}
+.tree {
+  container-type: inline-size;
+  padding: 4px 0;
+}
+.level {
+  display: flex;
+  width: 100%;
+}
+.branch {
+  flex: 1 1 0;
+  position: relative;
+  padding: 0 4px;
+  min-width: 0;
+}
+.level + .level {
+  margin-top: 32px;
+  .branch:not(.empty) {
+    &::before,
+    &::after {
+      content: '';
+      position: absolute;
+      bottom: 100%;
+      height: 16px;
+      left: 50%;
+      border-left: 2px solid var(--wire);
+    }
+    &::after {
+      bottom: calc(100% + 15px);
+      width: 50%;
+      height: 0;
+      border-top: 2px solid var(--wire);
+    }
+    &:nth-child(even)::after {
+      left: 0;
+    }
+  }
+}
+.node {
+  position: relative;
+  margin: auto;
+  max-width: 205px;
+  height: 100%;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 10px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12px;
+  text-align: center;
+  &.won {
+    border-color: #38b88f;
+    background: color-mix(in srgb, #38b88f 10%, var(--surface));
+    font-weight: 700;
+  }
+  &.children::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 100%;
+    height: 18px;
+    border-left: 2px solid var(--wire);
+  }
+  .subtle-btn {
+    font-size: 11px;
+    color: var(--ink);
+  }
+}
+.level:first-child .node {
+  --diameter: 44px;
+  border-color: #eba83e;
+  font-size: 14px;
+}
+@container (min-width:470px) {
+  .level:nth-child(2) button {
+    display: none;
+  }
+}
+@container (width < 470px) {
+  .level:nth-child(3),
+  .level:nth-child(2) .children::after {
+    display: none;
+  }
+}

@@ -15,6 +15,12 @@
       <button [class.active]="page === 'draw'" (click)="go('draw')">
         <span>✳</span> Tirage au sort
       </button>
+      <button [class.active]="page === 'clash' || page === 'member'" (click)="go('clash')">
+        <span aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24"
+          fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+          <path d="M14 2 4 14h7l-1 8 10-12h-7z" />
+        </svg></span> Clash
+      </button>
       <button [class.active]="page === 'channels'" (click)="go('channels')">
         <span>◎</span> Chaînes <b>{{ channels.length }}</b>
       </button>
@@ -45,7 +51,7 @@
     <div class="sidebar-bottom">
       <div class="api-status">
         <i></i>
-        <span>Application locale<small>Vos données restent privées</small></span>
+        <span>Application locale<small>Bibliothèque privée</small></span>
       </div>
       <div class="version">TubePick <span>v1.0</span></div>
     </div>

@@ -1,0 +1,87 @@
+@if (mode() === 'member') {
+  <section class="heading-row">
+    <div>
+      <div class="eyebrow">PROFIL CLASH</div>
+      <h1>{{ results.hasValue() ? results.value()[0]?.displayName : 'Clash' }}</h1>
+    </div>
+    <a class="subtle-btn" routerLink="/clash">← Retour à Clash</a>
+  </section>
+}
+<section class="panel">
+  @switch (mode()) {
+    @case ('mine') {
+      <div class="panel-heading">
+        <h2>Mes Clash</h2>
+        <a class="subtle-btn" routerLink="/clash">Jouer à Clash</a>
+      </div>
+    }
+    @case ('community') {
+      <h2>Clash de la communauté</h2>
+    }
+    @default {
+      <h2>Tournois partagés</h2>
+    }
+  }
+  @if (results.error()) {
+    <p role="alert">Aucun tournoi accessible pour le moment.</p>
+    <button class="subtle-btn" (click)="results.reload()">Réessayer</button>
+  } @else if (results.hasValue()) {
+    @for (result of results.value(); track result.id) {
+      <article>
+        <div class="summary-row">
+          <app-clash-avatar [channel]="result.champion" />
+          <div class="details">
+            @if (mode() === 'community') {
+              <a [routerLink]="['/profile', result.userId]">{{ result.displayName }}</a>
+              <span> a choisi </span>
+            }
+            <strong>{{ result.champion.title }}</strong>
+            <small>
+              {{ result.size }} chaînes · {{ result.finishedAt | date: 'dd/MM/yyyy à HH:mm' }}
+              @if (mode() === 'mine') {
+                · {{ result.published ? 'Partagé' : 'Privé' }}
+              }
+            </small>
+          </div>
+          @if (mode() === 'community') {
+            <a class="subtle-btn" [routerLink]="['/profile', result.userId]">Voir le profil →</a>
+          } @else {
+            @if (mode() === 'mine') {
+              <app-clash-visibility
+                [id]="result.id"
+                [published]="result.published"
+                (changed)="setPublished(result.id, $event)"
+              />
+            }
+            <button
+              class="subtle-btn"
+              [attr.aria-expanded]="selected() === result.id"
+              (click)="selected.set(selected() === result.id ? null : result.id)"
+            >
+              {{ selected() === result.id ? 'Masquer l’arbre' : 'Voir l’arbre' }}
+            </button>
+          }
+        </div>
+        @if (selected() === result.id) {
+          @if (tree.error()) {
+            <p role="alert">Cet arbre est indisponible.</p>
+          } @else if (tree.hasValue()) {
+            <app-clash-tree [game]="tree.value()" />
+          } @else {
+            <p role="status">Chargement de l’arbre…</p>
+          }
+        }
+      </article>
+    } @empty {
+      <p>
+        {{
+          mode() === 'mine'
+            ? 'Vos tournois terminés apparaîtront ici.'
+            : 'Aucun autre membre n’a encore partagé de Clash.'
+        }}
+      </p>
+    }
+  } @else {
+    <p role="status">Chargement des tournois…</p>
+  }
+</section>

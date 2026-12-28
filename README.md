@@ -19,6 +19,14 @@ L’appréciation apparaît avec la note personnelle dans le lecteur et le catal
 | 8 à 9 | Cool |
 | 10 | Masterclass |
 
+## Clash
+
+Dans **Clash**, lancez un tournoi avec au moins deux abonnements YouTube importés. Les chaînes ajoutées seulement à la main ne participent pas. Une chaîne abonnée reste en lice même si vous l’avez exclue du tirage vidéo.
+
+Le tirage au sort fixe l’arbre au départ. Si le nombre de chaînes n’est pas une puissance de deux, certaines passent directement au tour suivant. Choisissez votre préférée à chaque duel. Avec 9 chaînes, il faut 8 choix pour désigner la gagnante. Vous pouvez quitter la page et reprendre le tournoi au dernier choix enregistré, même si vos abonnements ont changé.
+
+Retrouvez les arbres terminés dans **Mon profil → Mes Clash**. Ils sont privés par défaut. **Publier sur mon profil** rend votre nom d’affichage, les chaînes du tournoi et vos choix visibles aux autres membres connectés depuis **Clash de la communauté**. **Rendre privé** retire l’arbre de cette vue.
+
 ## Prérequis
 
 - Node.js LTS et npm.

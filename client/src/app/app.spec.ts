@@ -170,6 +170,7 @@ describe('App', () => {
         .toContain('Importer mes abonnements');
       await TestBed.inject(Router).navigateByUrl('/profile');
       await expect.poll(() => fixture.nativeElement.textContent).toContain('Compte Google associé');
+      http.expectOne(api + '/clashes/mine').flush([]);
       expect(fixture.nativeElement.querySelector('input[type=password]')).toBeNull();
     } finally {
       window.google = originalGoogle;
@@ -197,6 +198,7 @@ describe('App', () => {
     const { fixture, app } = await fixtureWithLoadedData();
     app.go('profile');
     await expect.poll(() => fixture.nativeElement.querySelector('.identity')).toBeTruthy();
+    http.expectOne(api + '/clashes/mine').flush([]);
     http.expectNone(api + '/auth/google/config');
     await fixture.whenStable();
     const profile = fixture.debugElement.query(By.directive(ProfilePage))
@@ -248,6 +250,101 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('.version')?.textContent).toContain('TubePick');
     expect(fixture.nativeElement.querySelector('h1')?.textContent).toContain('Bonjour');
     expect(fixture.nativeElement.querySelector('.initial-loader')).toBeNull();
+  });
+
+  const contestants = ['Alpha', 'Bêta', 'Gamma'].map((title) => ({
+    id: title,
+    title,
+    thumbnail: '',
+  }));
+  const clash = { id: 42, channels: contestants, winners: [], finishedAt: null, published: false };
+  const finishedAt = '2026-03-01T10:00:00Z';
+
+  it('starts Clash with subscriptions only and resumes the final without replaying duels', async () => {
+    const { fixture, app } = await fixtureWithLoadedData();
+    const router = TestBed.inject(Router);
+    const page = fixture.nativeElement as HTMLElement;
+    app.channels = contestants.map((channel, i) => ({
+      ...channel,
+      subscribed: i === 0,
+      drawEnabled: false,
+      video_count: 0,
+      synced_at: null,
+    }));
+    await router.navigateByUrl('/clash');
+    fixture.detectChanges();
+    http.expectOne('/api/clashes/current').flush(null);
+    http.expectOne('/api/clashes/community').flush([]);
+    await fixture.whenStable();
+    expect(page.textContent).toContain('Importez au moins deux');
+    const refresh = app.loadChannels();
+    http
+      .expectOne('/api/channels')
+      .flush(app.channels.map((channel) => ({ ...channel, subscribed: true })));
+    await refresh;
+    await fixture.whenStable();
+    page.querySelector<HTMLButtonElement>('.intro .primary')!.click();
+    http.expectOne({ method: 'POST', url: '/api/clashes' }).flush(clash);
+    await fixture.whenStable();
+    expect(page.querySelector('.fight')?.textContent).toContain('Bêta');
+    const first = page.querySelector<HTMLButtonElement>('.fighter')!;
+    first.click();
+    first.click();
+    const choice = http.expectOne('/api/clashes/42/choices');
+    expect(choice.request.body).toEqual({ duel: 0, winner: 0 });
+    expect(choice.request.headers.get('X-Picker-User')).toBe('8');
+    choice.flush({ finishedAt: null });
+    await fixture.whenStable();
+    await router.navigateByUrl('/dashboard');
+    await router.navigateByUrl('/clash');
+    fixture.detectChanges();
+    http.expectOne('/api/clashes/current').flush({ ...clash, winners: [0] });
+    http.expectOne('/api/clashes/community').flush([]);
+    await fixture.whenStable();
+    expect(page.querySelector('.round')?.textContent).toContain('Finale');
+    expect(page.querySelector('.fight')?.textContent).not.toContain('Bêta');
+    page.querySelector<HTMLButtonElement>('.fighter')!.click();
+    const final = http.expectOne('/api/clashes/42/choices');
+    expect(final.request.body).toEqual({ duel: 1, winner: 2 });
+    final.flush({ finishedAt });
+    await fixture.whenStable();
+    expect(page.querySelector('.victory h2')?.textContent).toContain('Gamma');
+    expect(page.querySelectorAll('.burst').length).toBeGreaterThan(0);
+    expect(page.querySelector('.tree')?.textContent).toContain('Bêta');
+    vi.stubGlobal('confirm', () => true);
+    page.querySelector<HTMLButtonElement>('app-clash-visibility button')!.click();
+    const publication = http.expectOne({ method: 'PATCH', url: '/api/clashes/42' });
+    expect(publication.request.body).toEqual({ published: true });
+    publication.flush({ published: true });
+    await fixture.whenStable();
+    expect(page.textContent).toContain('Rendre privé');
+  });
+
+  it('opens a shared bracket without exposing account settings', async () => {
+    const { fixture } = await fixtureWithLoadedData();
+    await TestBed.inject(Router).navigateByUrl('/profile/12');
+    fixture.detectChanges();
+    http.expectOne('/api/clashes/profiles/12').flush([
+      {
+        id: 42,
+        displayName: 'Laurent',
+        size: 3,
+        champion: contestants[2],
+        published: true,
+        finishedAt,
+      },
+    ]);
+    await fixture.whenStable();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('h1')?.textContent).toContain('Laurent');
+    expect(page.querySelector('.account-form, app-clash-visibility')).toBeNull();
+    page.querySelector<HTMLButtonElement>('.summary-row button')!.click();
+    fixture.detectChanges();
+    http
+      .expectOne('/api/clashes/42')
+      .flush({ ...clash, winners: [0, 2], finishedAt, published: true });
+    await fixture.whenStable();
+    expect(page.querySelectorAll('.tree .node')).toHaveLength(5);
   });
 
   it('shows a newly added channel without a page refresh', async () => {

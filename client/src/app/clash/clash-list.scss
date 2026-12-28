@@ -1,0 +1,46 @@
+:host {
+  display: block;
+  font-size: 13px;
+}
+.panel {
+  margin-top: 18px;
+}
+h2 {
+  margin: 0 0 6px;
+}
+article {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  margin-top: 14px;
+}
+.summary-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  --diameter: 44px;
+}
+.details {
+  flex: 1 1 200px;
+  min-width: 0;
+  small {
+    display: block;
+    margin-top: 4px;
+    font-size: 12px;
+  }
+  a {
+    color: inherit;
+    font-weight: 700;
+    text-underline-offset: 3px;
+  }
+}
+small,
+p {
+  color: color-mix(in srgb, var(--ink) 50%, var(--muted));
+}
+.subtle-btn {
+  color: var(--ink);
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+}

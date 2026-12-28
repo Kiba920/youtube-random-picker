@@ -1,0 +1,132 @@
+<section class="heading-row">
+  <div>
+    <div class="eyebrow">TOURNOI DES ABONNEMENTS</div>
+    <h1>Clash</h1>
+  </div>
+  <button class="subtle-btn" (click)="vm.go('profile')">Mes Clash →</button>
+</section>
+@if (error()) {
+  <p role="alert" class="account-error">
+    {{ error() }}
+    <button class="subtle-btn" (click)="load()">Recharger le tournoi</button>
+  </p>
+} @else if (game(); as current) {
+  @let total = current.channels.length - 1;
+  @if (duel(); as match) {
+    <section class="arena playing" [attr.aria-busy]="busy()">
+      <div class="round" aria-live="polite">
+        {{ match.round }} <span>·</span> Duel {{ match.index + 1 }} / {{ total }}
+      </div>
+      <h2>Quelle chaîne préférez-vous ?</h2>
+      @for (fight of [match]; track fight.index) {
+        <div class="fight">
+          @for (index of fight.pair; track index) {
+            @let channel = current.channels[index];
+            <button
+              class="fighter"
+              (click)="choose(current, index)"
+              [disabled]="busy()"
+              [attr.aria-label]="'Choisir ' + channel.title"
+            >
+              <app-clash-avatar [channel]="channel" />
+              <strong>{{ channel.title }}</strong>
+              <span>Choisir</span>
+            </button>
+          }
+          <div class="versus" aria-hidden="true">
+            <svg viewBox="0 0 120 300" fill="none" stroke-linejoin="bevel">
+              <path
+                class="arc"
+                d="M92 0 60 51 71 52 33 115 56 105 27 173 62 159 43 214 55 210 23 300 82 195 66 199 98 133 63 146 86 83 63 92Z"
+              />
+              <path
+                class="fork"
+                d="m47 110-24 6 3-17L1 107m77 67 19-2-2 23 24-9M68 55l27-19 2 14 20-10"
+              />
+            </svg>
+            <b>VS</b>
+          </div>
+        </div>
+      }
+      <progress aria-label="Duels terminés" [value]="match.index" [max]="total"></progress>
+    </section>
+    <div class="save">
+      <span role="status">{{
+        busy() ? 'Enregistrement…' : 'Progression enregistrée · Reprise automatique'
+      }}</span>
+      <button class="text-btn" (click)="cancel(current)" [disabled]="busy()">Abandonner</button>
+    </div>
+    <details class="panel">
+      <summary>Arbre du tournoi · {{ current.channels.length }} chaînes</summary>
+      <app-clash-tree [game]="current" />
+    </details>
+  } @else {
+    @let champion = current.channels[current.winners[total - 1]];
+    <section class="arena victory" aria-live="polite">
+      <div class="pyro" aria-hidden="true">
+        @for (burst of [1, 2, 3, 4, 5, 6]; track burst) {
+          <div class="burst">
+            @for (angle of sparks; track angle) {
+              <i [style.--angle]="angle + 'deg'"></i>
+            }
+          </div>
+        }
+      </div>
+      <div class="round">Victoire</div>
+      <svg class="crown" viewBox="0 0 60 40" fill="currentColor" aria-hidden="true">
+        <path d="M1 7 17 18 30 1l13 17L59 7l-6 24H7Zm7 28h44v4H8Z" />
+      </svg>
+      <app-clash-avatar [channel]="champion" />
+      <h2>{{ champion.title }}</h2>
+      <p>Votre chaîne préférée parmi {{ current.channels.length }} abonnements</p>
+    </section>
+    <section class="panel results">
+      <div class="actions">
+        <strong>{{
+          current.published ? 'Partagé sur votre profil' : 'Enregistré dans Mes Clash · Privé'
+        }}</strong>
+        <app-clash-visibility
+          [id]="current.id"
+          [published]="current.published"
+          (changed)="setPublished($event)"
+        />
+        @if (count >= 2) {
+          <button class="primary" [disabled]="busy()" (click)="start()">Nouveau Clash</button>
+        }
+      </div>
+      <h2>Arbre du tournoi</h2>
+      <app-clash-tree [game]="current" />
+    </section>
+  }
+} @else if (busy()) {
+  <p role="status">Chargement du tournoi…</p>
+} @else {
+  <section class="arena intro">
+    <div class="round">1 contre 1 · Élimination directe</div>
+    <svg class="cup" viewBox="0 0 120 104" aria-hidden="true">
+      <path
+        d="M36 17H10Q10 51 45 53M84 17h26Q110 51 75 53M60 62V84M44 88H76M35 97H85"
+        stroke="currentColor"
+        stroke-width="7"
+        stroke-linecap="round"
+        fill="none"
+      />
+      <path d="M28 6H92Q92 70 60 70T28 6" fill="currentColor" />
+      <path d="m68 13-25 26h14l-5 19 24-28H63Z" fill="#352143" />
+    </svg>
+    <h2>Quelle est votre chaîne préférée ?</h2>
+    @if (count >= 2) {
+      <p>
+        Vos {{ count }} abonnements s’affrontent en {{ count - 1 }}
+        {{ count === 2 ? 'duel' : 'duels' }}. <br />À chaque face-à-face, choisissez la chaîne qui
+        continue.
+      </p>
+      <button class="primary" (click)="start()">Lancer le Clash</button>
+      <small>Tirage aléatoire · Sauvegarde privée après chaque choix</small>
+    } @else {
+      <p>Importez au moins deux abonnements YouTube pour lancer un Clash.</p>
+      <button class="primary" (click)="vm.go('channels')">Gérer mes abonnements</button>
+    }
+  </section>
+}
+<app-clash-list mode="community" />

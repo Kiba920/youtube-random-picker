@@ -2,11 +2,12 @@ import { DatePipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Session } from '../auth/session';
+import { ClashList } from '../clash/clash-list';
 import { PageContext } from '../page-context';
 
 @Component({
   selector: 'app-profile',
-  imports: [DatePipe, FormsModule],
+  imports: [DatePipe, FormsModule, ClashList],
   templateUrl: './profile-page.html',
   styleUrl: './profile-page.scss',
 })

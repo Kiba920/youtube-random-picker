@@ -3,6 +3,7 @@ import { extname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { apiOrigin, appOrigin, clientOrigin, host, port } from "./config.js";
 import { auth } from "./auth.js";
+import { clashes } from "./clashes.js";
 import cors from "cors";
 import express from "express";
 import { z } from "zod";
@@ -93,6 +94,7 @@ app.get("/api/health", async (_req, res, next) => {
 
 app.get("/api/youtube/callback", youtubeCallback);
 app.use("/api", auth);
+app.use("/api/clashes", clashes);
 app.use("/api/youtube", subscriptions);
 
 app.get("/api/channels", async (_req, res, next) => {
